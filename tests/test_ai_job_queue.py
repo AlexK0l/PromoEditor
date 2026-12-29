@@ -6,11 +6,41 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from app import ai_job_queue, main
 from app.render import default_brief
+
+
+@pytest.mark.parametrize("winerror,failures,attempts", [(5, 1, 2), (32, 99, 6), (None, 1, 1)])
+def test_status_windows_sharing_conflict_is_bounded(tmp_path, monkeypatch, winerror, failures, attempts):
+    task, folder = ai_job_queue.new_task(tmp_path)
+    ai_job_queue.set_status(folder, "running")
+    replace = ai_job_queue.os.replace
+    calls = []
+
+    def busy(source, target):
+        calls.append(source)
+        if len(calls) <= failures:
+            error = PermissionError("locked")
+            error.winerror = winerror
+            raise error
+        replace(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ai_job_queue.os, "replace", busy)
+        patch.setattr(ai_job_queue.time, "sleep", lambda delay: None)
+        if failures >= attempts:
+            with pytest.raises(PermissionError):
+                ai_job_queue.set_status(folder, "complete")
+        else:
+            ai_job_queue.set_status(folder, "complete")
+    assert len(calls) == attempts and len(set(calls)) == 1
+    assert not calls[0].exists()
+    assert ai_job_queue.read_status(tmp_path, task)["status"] == (
+        "running" if failures >= attempts else "complete")
 
 
 def _png():

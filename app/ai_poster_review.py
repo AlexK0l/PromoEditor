@@ -22,9 +22,9 @@ from .ai_quota import check_paid_capacity, QuotaExceeded, QuotaStoreUnavailable
 from .openai_service import async_client
 from .image_analysis import validate_image_dimensions
 from .ai_review_memory import check_review_memory, ReviewMemoryUnavailable
-from .ai_native_art_direction import approved_axle_count
+from .ai_native_art_direction import approved_axle_count, standalone_proofs
 
-VERSION = "poster-review-v4-complete-copy-and-price"
+VERSION = "poster-review-v5-comparison-evidence"
 REVIEW_DEADLINE_SECONDS = 180
 FORMATS = ("4x3", "9x16")
 ROI_LABELS = {
@@ -58,6 +58,8 @@ def expected_fields(approved: dict) -> list[dict]:
                              ("customer_benefits","benefit","Преимущество")):
         for i,value in enumerate(approved.get(key) or []):
             add(f"{prefix}_{i}",f"{label} {i+1}",value)
+    for i, value in standalone_proofs(approved):
+        add(f"proof_{i}", f"Сравнение или обоснование {i+1}", value)
     for key, label in ROI_LABELS.items():
         kind = {"trips_per_year":"roi_trips","scenario_years":"roi_years",
                 "payback_years":"roi_payback"}.get(key,"roi_money")
@@ -233,7 +235,7 @@ def _observed_fields(fields, supplied):
     """
     observed={f["id"]:_unique(supplied.get("fields"),"id",f["id"]) or {}
               for f in fields}
-    for prefix in ("claim_","benefit_"):
+    for prefix in ("claim_","benefit_","proof_"):
         group=[f for f in fields if f["id"].startswith(prefix)]
         pool=[(f["id"],observed[f["id"]]) for f in group if observed[f["id"]]]
         matches={}
@@ -428,7 +430,7 @@ def review_pair(approved, folder: Path, cache_dir: Path, *, logo=None,
                 drawing=None, product=None, original_product=None):
     """One explicitly requested Responses call for both final rasters."""
     model=os.environ.get("OPENAI_TEXT_MODEL","gpt-5.6-terra")
-    cache_path=Path(cache_dir)/"poster_review_v4.json"
+    cache_path=Path(cache_dir)/"poster_review_v5.json"
     try:
         rasters={fmt:(Path(folder)/f"ai_poster_{fmt}.png").read_bytes() for fmt in FORMATS}
         sources=[("ORIGINAL CUSTOMER LOGO",logo),
@@ -469,6 +471,11 @@ def review_pair(approved, folder: Path, cache_dir: Path, *, logo=None,
             "marketing claims and detailed customer benefits respectively, in visual "
             "reading order, never invent the missing text. A generic footer or short "
             "slogan is not the full detailed benefit. Use missing for unused slots. "
+            "For proof_* IDs transcribe separate visible comparison or substantiation "
+            "statements in reading order. Include the exact baseline, quantity, unit "
+            "and any per-trip or time qualifier. Never turn a weight reduction into "
+            "an increase in payload or infer one comparison from another. Do not copy "
+            "a short claim, a benefit or finance table entries into these slots. "
             "Do not count the same physical text occurrence twice. "
             "For model and category, inspect the separate poster headline/masthead "
             "rather than assuming a vehicle inscription or generic slogan is sufficient. "

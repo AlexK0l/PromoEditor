@@ -18,7 +18,8 @@ from .ai_artwork_fit import artwork_geometry
 from .ai_poster_finish import try_expand_artwork, repair_artwork, validate_repair
 from .ai_poster_review import (expected_fields, review_pair, skipped_review,
                                pending_review, normalized_region,
-                               _canonical, _unique, _visual_keys, _check_price_block)
+                               _canonical, _unique, _visual_keys, _check_price_block,
+                               _vehicle_check)
 from .ai_review_archive import attach_review
 from .openai_service import IMAGE_MODELS, IMAGE_QUALITIES, _default_visual_cache
 
@@ -90,7 +91,7 @@ def _check_approved(approved):
         raise ValueError("Слишком много полей для сверки.")
 
 
-def _safe_review(raw, approved):
+def _safe_review(raw, approved, visual_keys=None):
     """An imported report is evidence for UI, not permission to edit."""
     if not isinstance(raw,dict) or raw.get("status") not in (
             "issues_found","no_issues_detected","not_requested","unavailable"):
@@ -99,6 +100,7 @@ def _safe_review(raw, approved):
         return {**skipped_review(),"status":raw["status"],
                 "reason":str(raw.get("reason",""))[:500]}
     fields={x["id"]:x for x in expected_fields(approved)}
+    required_visuals=visual_keys or _visual_keys(None,None,None)
     reports=raw.get("formats")
     if not isinstance(reports,dict):
         return skipped_review()
@@ -135,7 +137,7 @@ def _safe_review(raw, approved):
                                     "region":normalized_region(item.get("region")),
                                     "status":item.get("status") if item.get("status") in
                                     ("no_issue_detected","issue","uncertain") else "uncertain"})
-        for key in _visual_keys(None,None,None):
+        for key in required_visuals:
             matches=[item for item in visuals if item["id"]==key]
             if not matches:
                 visuals.append({"id":key,"status":"uncertain",
@@ -154,10 +156,19 @@ def _safe_review(raw, approved):
         vehicle=report.get("vehicle_check",{})
         issues=vehicle.get("issues",[]) if isinstance(vehicle,dict) else []
         issues=[s[:500] for s in issues[:50] if isinstance(s,str)] if isinstance(issues,list) else []
+        vehicle_check={"issues":issues}
+        if "product" in required_visuals:
+            # Recheck the underlying observations, not the old summary flag.
+            instances=vehicle.get("instances") if isinstance(vehicle,dict) else None
+            vehicle_check=_vehicle_check(approved,{"vehicle_instances":instances})
+            issues=list(dict.fromkeys(issues+vehicle_check["issues"]))
+            if isinstance(vehicle,dict) and vehicle.get("status")=="issue" and not issues:
+                issues.append("В прежнем отчёте отмечено замечание к изображению техники.")
+            vehicle_check.update(issues=issues,status="issue" if issues else "no_issue_detected")
         count=sum(c["status"]!="match" for c in checks)+sum(v["status"]!="no_issue_detected" for v in visuals)+len(issues)
         clean["formats"][fmt]={"fields":checks,"visuals":visuals,
                                "price_block":price_evidence,
-                               "vehicle_check":{"issues":issues},"issues_count":count}
+                               "vehicle_check":vehicle_check,"issues_count":count}
         clean["issues_count"]+=count
     if clean["issues_count"]:
         clean["status"]="issues_found"
@@ -206,7 +217,15 @@ def inspect_bundle(z):
             computed["local_repair"]=prior["local_repair"]
         geometry[fmt]=computed
         del source,final
-    review=_safe_review(_json(z,"poster_review.json",{}),approved)
+    # Require the same visual evidence as a fresh review without decoding
+    # large source assets a second time during a free import.
+    def has_asset(stem):
+        return any(stem+suffix in names for suffix in (".png",".jpg",".webp"))
+    visual_keys=_visual_keys(has_asset("originals/customer_logo"),
+                             has_asset("originals/drawing_preview"),
+                             has_asset("rebranded_product"),
+                             has_asset("originals/product_photo"))
+    review=_safe_review(_json(z,"poster_review.json",{}),approved,visual_keys)
     selected=_json(z,"selected_photo.json",{})
     if not isinstance(selected,dict):
         selected={}

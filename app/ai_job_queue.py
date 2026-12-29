@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -24,6 +25,8 @@ ROOT_NAME = ".ai_generation_tasks"
 TTL = max(300, int(os.getenv('PROMO_JOB_TTL_SECONDS', '7200')))
 MAX_TOTAL_BYTES = 68 * 1024 * 1024
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+# Do not let an in-process poller open status.json during its replacement.
+_STATUS_IO = threading.Lock()
 
 
 def task_root(storage: Path) -> Path:
@@ -71,7 +74,17 @@ def set_status(folder: Path, status: str, *, stage: str = "",
             json.dumps(record,ensure_ascii=False,separators=(",",":")),
             encoding="utf-8",
         )
-        os.replace(temporary,destination)
+        # Windows can briefly deny replacement while an external reader holds the file.
+        # Retry only the atomic rename, never the task or a paid request.
+        for delay in (0.01, 0.02, 0.04, 0.08, 0.16, None):
+            try:
+                with _STATUS_IO:
+                    os.replace(temporary,destination)
+                break
+            except PermissionError as exc:
+                if delay is None or getattr(exc, "winerror", None) not in (5, 32, 33):
+                    raise
+                time.sleep(delay)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -80,9 +93,11 @@ def read_status(storage: Path, task_id: str) -> dict | None:
     folder = task_folder(storage,task_id)
     source = folder / STATUS_NAME
     try:
-        if time.time() - source.stat().st_mtime > TTL:
-            return None
-        content = json.loads(source.read_text(encoding="utf-8"))
+        with _STATUS_IO:
+            if time.time() - source.stat().st_mtime > TTL:
+                return None
+            snapshot = source.read_text(encoding="utf-8")
+        content = json.loads(snapshot)
     except (OSError,ValueError,TypeError):
         return None
     if not isinstance(content,dict):

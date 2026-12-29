@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app import ai_poster_review, ai_poster_service, main, product_rebrand_service
+from app.ai_poster_revision import _safe_review
 from app.ai_native_art_direction import approved_full_copy
 from app.approved_presets import approved_zubrtrail_500
 
@@ -76,6 +77,61 @@ def test_duplicate_or_absent_evidence_is_not_approval():
     assert bad["issues_count"]==2
 
 
+def test_comparison_proofs_require_separate_complete_transcriptions():
+    approved=approved_full_copy(approved_zubrtrail_500())
+    keys=ai_poster_review._visual_keys(None,None,None)
+    raw=_observations(approved,keys,fail=False)
+    wide,tall=raw["formats"]
+    proofs=[x for x in wide["fields"] if x["id"].startswith("proof_")]
+    # The last two summaries repeat four independently verified ROI cells.
+    assert [x["observed"] for x in proofs]==approved["approved_proofs"][:2]
+    a,b=proofs
+    a["observed"],b["observed"]=b["observed"],a["observed"]
+    assert ai_poster_review.compare_review(approved,raw,keys)["issues_count"]==0
+    # A short weight claim cannot satisfy the comparison with a steel model,
+    # and identical tonnage cannot be inferred as additional payload per trip.
+    a.update(state="missing",observed="")
+    b.update(observed="Легче на 2,5 т")
+    next(x for x in tall["fields"] if x["id"]=="proof_1")["observed"]="На 2,5 т больше полезной нагрузки"
+    result=ai_poster_review.compare_review(approved,raw,keys)
+    assert result["issues_count"]==3
+    for fmt in result["formats"].values():
+        assert all(x["id"].startswith("proof_") for x in fmt["fields"] if x["status"]!="match")
+
+
+def test_only_identical_table_facts_are_covered_by_existing_checks():
+    approved=approved_full_copy(approved_zubrtrail_500())
+    approved["approved_proofs"].extend(["Грузоподъёмность: 44 т", "Грузоподъёмность: 45 т"])
+    def proofs():
+        return [f["id"] for f in ai_poster_review.expected_fields(approved)
+                if f["id"].startswith("proof_")]
+    assert proofs()==["proof_0","proof_1","proof_5"]
+    approved["verified_economic_scenario"]["scenario_years"]="6"
+    approved["verified_economic_scenario"]["payback_years"]="3,12"
+    assert proofs()==["proof_0","proof_1","proof_2","proof_3","proof_5"]
+    approved["verified_economic_scenario"]=None
+    assert proofs()==["proof_0","proof_1","proof_2","proof_3","proof_5"]
+
+
+def test_import_rechecks_comparisons_and_source_observations():
+    approved=approved_full_copy(approved_zubrtrail_500())
+    keys=ai_poster_review._visual_keys(True,True,True,True)
+    raw=_observations(approved,keys,fail=False)
+    report=ai_poster_review.compare_review(approved,raw,keys)
+    assert _safe_review(report,approved,keys)==report
+    wide,tall=report["formats"].values()
+    wide["fields"]=[x for x in wide["fields"] if not x["id"].startswith("proof_")]
+    wide["visuals"]=[x for x in wide["visuals"] if x["id"] not in ("logo","source_geometry")]
+    del wide["vehicle_check"]
+    tall["vehicle_check"]["instances"][0]["visible_axles"]=3
+    checked=_safe_review(report,approved,keys)
+    assert checked["status"]=="issues_found"
+    assert checked["issues_count"]==6
+    assert checked["formats"]["4x3"]["vehicle_check"]["issues"]
+    assert checked["formats"]["9x16"]["vehicle_check"]["status"]=="issue"
+    assert _safe_review(checked,approved,keys)==checked
+
+
 def test_opted_in_http_route_reviews_both_real_final_rasters_once_and_caches(
         monkeypatch,tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY","fake-test-key")
@@ -97,6 +153,8 @@ def test_opted_in_http_route_reviews_both_real_final_rasters_once_and_caches(
         assert len(images)==5  # two final posters + drawing + original + rebranded photo
         assert any("ORIGINAL SELECTED PRODUCT" in x.get("text","") for x in content)
         assert "manufacturer_marks" in content[0]["text"]
+        assert "proof_1" in content[0]["text"]
+        assert not any(proof in content[0]["text"] for proof in approved["approved_proofs"])
         for item,size in zip(images,[(1440,1080),(1080,1920)]):
             with Image.open(io.BytesIO(base64.b64decode(item["image_url"].split(",",1)[1]))) as image:
                 assert image.size==size
@@ -353,7 +411,7 @@ def test_pressure_skips_review_without_paid_request_or_cached_failure(monkeypatc
     assert result["status"]=="unavailable"
     assert "до платного запроса" in result["reason"]
     assert not calls
-    assert not (tmp_path/"cache"/"poster_review_v4.json").exists()
+    assert not list((tmp_path/"cache").glob("poster_review_*.json"))
 
 
 def test_shared_vps_memory_admission_rejects_observed_thrash(monkeypatch,tmp_path):

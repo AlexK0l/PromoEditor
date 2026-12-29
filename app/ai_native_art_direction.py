@@ -106,6 +106,38 @@ ROI_DISPLAY_LABELS = {
 }
 
 
+def standalone_proofs(approved: dict) -> list[tuple[int, str]]:
+    """Keep comparisons that are not already checked in full by other rows.
+
+    Only recognize complete, labelled statements. Matching an amount or
+    quantity alone must never imply a comparison, a baseline or a period.
+    """
+    def key(value):
+        return " ".join(value.casefold().split())
+
+    covered = {key(text) for group in ("selling_claims", "customer_benefits")
+               for text in approved.get(group) or []}
+    for group in ("technical_specifications", "engineering_dimensions"):
+        for label, value in approved.get(group) or []:
+            if label.strip() and value.strip():
+                covered.add(key(f"{label}: {value}"))
+
+    roi = approved.get("verified_economic_scenario") or {}
+    for name, label in ROI_DISPLAY_LABELS.items():
+        if roi.get(name):
+            covered.add(key(f"{label}: {roi[name]}"))
+    # These summaries are fully represented by two separately required
+    # finance rows each. If either value differs, require its own evidence.
+    years, total = roi.get("scenario_years"), roi.get("total_additional_revenue")
+    if years and total:
+        covered.add(key(f"За {years} лет дополнительная выручка: {total}"))
+    net, payback = roi.get("net_economic_effect"), roi.get("payback_years")
+    if net and payback and not str(net).startswith(("-", "−")):
+        covered.add(key(f"Итоговый эффект: +{net}; окупаемость ≈ {payback} года"))
+    return [(i, text) for i, text in enumerate(approved.get("approved_proofs") or [])
+            if text.strip() and key(text) not in covered]
+
+
 def mandatory_copy_direction(approved: dict) -> str:
     """Explicit visible-copy checklist, not an algorithmic page layout."""
     lines = [
@@ -124,12 +156,14 @@ def mandatory_copy_direction(approved: dict) -> str:
                          "Do not merge claims with benefits, shorten into generic slogans, "
                          "substitute unrelated features, or omit an item for lack of space.")
             lines.extend(f"{i+1}. {value}" for i,value in enumerate(values))
-    proofs=approved.get("approved_proofs") or []
+    proofs=standalone_proofs(approved)
     if proofs:
-        lines.append("All approved comparison and proof facts must be visible. "
-                     "The same precise fact in the technical/finance table can satisfy a "
-                     "proof; do not gratuitously repeat the same numeric result.")
-        lines.extend(proofs)
+        lines.append("Print EACH of these distinct comparison statements verbatim. "
+                     "Preserve the comparison baseline, quantity, unit and time or trip "
+                     "qualifier together. A lighter vehicle and extra payload are separate "
+                     "facts even if the quantities are identical. A short claim cannot "
+                     "replace a full comparison. Do not duplicate finance table totals.")
+        lines.extend(text for _, text in proofs)
     roi = approved.get("verified_economic_scenario")
     if roi:
         lines.append("Print a complete readable finance table, one distinct labelled row "

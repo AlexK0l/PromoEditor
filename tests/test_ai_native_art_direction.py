@@ -217,6 +217,9 @@ def test_full_copy_checklist_preserves_all_benefits_and_semantic_icons_in_each_a
         prompt=ai_poster_service._prompt(brief,fmt,True,True,False,product_is_rebranded=True)
         assert "EVERY APPROVED CUSTOMER BENEFIT" in prompt
         assert "EVERY APPROVED SELLING CLAIM" in prompt
+        assert "comparison statements verbatim" in prompt
+        for comparison in approved["approved_proofs"][:2]:
+            assert comparison in prompt
         for key in ("selling_claims","customer_benefits"):
             for i,value in enumerate(approved[key]):
                 assert f"{i+1}. {value}" in prompt
