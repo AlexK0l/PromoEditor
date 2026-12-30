@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from PIL import Image, ImageDraw
 
+from app import monolit
 from app.ai_concept_renderer import render_ai_concept_svg
 from app.editable_export import rasterize_svg
 from app.render import default_brief
@@ -60,7 +61,8 @@ def sources():
     logo=Image.new("RGBA",(320,170),(255,255,255,0))
     ink=ImageDraw.Draw(logo)
     ink.rectangle((18,13,304,155),outline="#A41227",width=5)
-    ink.text((32,65),"ZUBR TRAIL",fill="#A41227")
+    ink.text((161,84),monolit.NAME,font=monolit.face(monolit.DISPLAY,40),
+             anchor="mm",fill="#A41227")
     return hero,drawing,logo
 
 
