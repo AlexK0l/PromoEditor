@@ -193,3 +193,122 @@ def test_api_is_art_only_exact_files_and_all_facts_survive_in_both_formats(
         from app.ai_poster_revision import inspect_bundle
         with pytest.raises(ValueError, match="SVG"):
             inspect_bundle(archive)
+
+
+PANEL_A = {"variant": "A", "front": "left", "number": "500",
+           "points": [[.10, .16], [.90, .20], [.89, .63], [.12, .63]]}
+
+
+@pytest.mark.parametrize("number", ["500", "510", "515", "208", "3467", "9"])
+def test_a_marks_are_projected_on_the_same_side_without_mirroring(number):
+    config = dict(PANEL_A, number=number)
+    left = assets.prepare(product(), logo(), json.dumps(config), preview=True)
+    right = assets.prepare(product(), logo(), json.dumps(dict(config, front="right")), preview=True)
+    assert left.number[0][0] < left.decal[0][0]
+    assert right.number[0][0] > right.decal[0][0]
+    assert right.audit["preview"] != left.audit["preview"]
+    # The opaque left edge of the triangular test logo must still be left.
+    for source in (left, right):
+        layer = source.decal[1]
+        l, t, r, b = layer.getbbox()
+        assert layer.getpixel((l+(r-l)//5, t+(b-t)//2))[3] > 170
+        assert layer.getpixel((r-(r-l)//5, t+(b-t)//2))[3] == 0
+        diff = ImageChops.difference(source.photo.convert("RGB"), source.composite().convert("RGB"))
+        assert diff.getbbox()
+        for (x, y), mark in (source.number, source.decal):
+            diff.paste("black", (x, y, x+mark.width, y+mark.height))
+        assert not diff.getbbox()
+        assert source.photo.getchannel("A").tobytes() == source.composite().getchannel("A").tobytes()
+
+
+@pytest.mark.parametrize("change", [{"front": "east"}, {"number": "500A"}, {"number": ""},
+                                    {"number": 500}, {"number": "50000"}, {"cover": "#ffffff"},
+                                    {"number_box": [0, .5, 1]}, {"logo_box": [.15, .5, 1]},
+                                    {"number_box": [.6, .5, 1]}, {"logo_box": [.75, .5, True]}])
+def test_bad_panel_inputs_are_rejected(change):
+    with pytest.raises(ValueError):
+        assets.prepare(product(), logo(), json.dumps({**PANEL_A, **change}), preview=True)
+
+
+def test_a_rejects_opaque_logo_and_invalidates_changed_preview():
+    with pytest.raises(ValueError, match="прозрачным"):
+        assets.prepare(product(), assets.png(Image.new("RGB", (90, 90))), json.dumps(PANEL_A), preview=True)
+    source = assets.prepare(product(), logo(), json.dumps(PANEL_A), preview=True)
+    for change in ({"number": "515"}, {"front": "right"}, {"logo_box": [.65, .5, .8]},
+                   {"number_box": [.25, .6, 1.2]}):
+        changed = {**PANEL_A, "preview": source.audit["preview"], **change}
+        with pytest.raises(ValueError, match="предпросмотр"):
+            assets.prepare(product(), logo(), json.dumps(changed))
+
+
+def test_a_studio_end_to_end_without_models(isolated, monkeypatch, tmp_path):
+    files, form = isolated
+    form.update(generation_mode="protected_local", use_openai="false")
+    monkeypatch.delenv("OPENAI_API_KEY")
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("The studio must never call AI or its quota provider")
+
+    for name in ("art_directed_layout", "generate_complete_artworks", "review_pair", "check_paid_capacity"):
+        monkeypatch.setattr(posters, name, unexpected)
+    preview = client.post("/api/protected-preview",
+                          data={"brand_placement": json.dumps(PANEL_A), "generation_mode": "protected_local"},
+                          files={"photo": files[0][1], "logo": files[1][1]})
+    assert preview.status_code == 200
+    placement = dict(PANEL_A, preview=preview.headers["X-Placement-Preview"])
+    form["brand_placement"] = json.dumps(placement)
+    for changes in ({"use_openai": "true"}, {"verify_posters": "true"}, {"brand_placement": ""},
+                    {"brand_placement": json.dumps(dict(placement, number="510"))}):
+        assert client.post("/api/generate", data={**form, **changes}, files=files).status_code == 400
+    result = client.post("/api/generate", data=form, files=files)
+    assert result.status_code == 200, result.text
+    data = result.json()
+    assert data["generation_mode"] == "protected_local" and data["ai_used"] is False
+    source = assets.prepare(product(), logo(), form["brand_placement"])
+    with zipfile.ZipFile(tmp_path/data["job_id"]/"ai_posters.zip") as archive:
+        assert archive.read("originals/primary_photo.png") == product()
+        assert archive.read("marked_product.png") == assets.png(source.composite())
+        audit = json.loads(archive.read("protection.json"))
+        for fmt, size in SIZES.items():
+            assert Image.open(io.BytesIO(archive.read("ai_poster_"+fmt+".png"))).size == size
+            xml = ET.fromstring(archive.read("corel_"+fmt+".svg"))
+            layers = {el.get("id").rsplit("-", 1)[0]: base64.b64decode(el.get(f"{{{XLINK}}}href").split(",")[1])
+                      for el in xml.iter(f"{{{NS}}}image")}
+            assert "studio-ground" in layers and "contact-shadow" in layers
+            assert layers["approved-number"] == assets.png(source.number[1])
+            assert layers["approved-decal"] == assets.png(source.decal[1])
+            assert audit["formats"][fmt]["number_layer"] == source.audit["number_sha256"]
+            assert audit["formats"][fmt]["decal_layer"] == source.audit["decal_sha256"]
+
+
+def test_a_protected_path_preserves_both_marks_over_mock_art(isolated, monkeypatch, tmp_path):
+    files, form = isolated
+    preview = assets.prepare(product(), logo(), json.dumps(PANEL_A), preview=True)
+    form["brand_placement"] = json.dumps(dict(PANEL_A, preview=preview.audit["preview"]))
+    calls = []
+
+    def layout(brief, photo, *args, **kwargs):
+        assert photo == product()
+        calls.append("layout")
+        return {"name": "Test", "rationale": "Neutral industrial studio",
+                "scene_prompt": "Empty matte studio floor in daylight.",
+                "palette": {"accent": "#D7122A", "background": "#FFFFFF", "foreground": "#111D2A"},
+                "layouts": {fmt: ai_layout._safe_layout(fmt, 0) for fmt in SIZES}}
+
+    def art(brief, plan, **kwargs):
+        calls.append("backgrounds")
+        return {fmt: Image.new("RGB", size, "#D6E4EC") for fmt, size in SIZES.items()}
+
+    monkeypatch.setattr(posters, "art_directed_layout", layout)
+    monkeypatch.setattr(posters, "generate_complete_artworks", art)
+    response = client.post("/api/generate", data=form, files=files)
+    assert response.status_code == 200, response.text
+    assert calls == ["layout", "backgrounds"]
+    result = response.json()
+    with zipfile.ZipFile(tmp_path/result["job_id"]/"ai_posters.zip") as archive:
+        for fmt in SIZES:
+            svg = archive.read("corel_"+fmt+".svg")
+            assert b"studio-ground" not in svg and b"contact-shadow" in svg
+            info = result["protection"]["formats"][fmt]
+            assert info["decal_layer"] == preview.audit["decal_sha256"]
+            assert info["number_layer"] == preview.audit["number_sha256"]

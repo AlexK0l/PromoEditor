@@ -270,6 +270,8 @@
 
   function isAiPro(){return checked('mode-ai-pro');}
   function isHybrid(){return checked('mode-hybrid');}
+  function sideA(){return checked('side-a')&&!isAiPro()&&(isHybrid()||!checked('use-openai'));}
+  function isStudio(){return sideA()&&!isHybrid();}
   let fullAiPosterSet=null;
   function invalidateFullAiPosters(){
     fullAiPosterSet=null;
@@ -284,6 +286,7 @@
     $('use-openai').closest('.ai-choice').classList.toggle('is-disabled',!apiReady);
     const simple=$('quick-ai-toggle');
     const paidInTemplate=!hybrid&&!ai&&checked('use-openai');
+    $('side-a-option').hidden=ai||paidInTemplate;
     $('design-actions').closest('label').hidden=!paidInTemplate;
     for(const option of document.querySelectorAll('[data-style=graphite],[data-style=minimal]'))
       option.hidden=hybrid;
@@ -301,6 +304,7 @@
             ?'AI генерирует два фона по обычному шаблону — 2 платных запроса, без AI-арт-директора.'
             :'Без AI: бесплатная сборка по локальному шаблону.')
       :'OpenAI не подключён. Бесплатный макет можно создать без AI.';
+    if(isStudio())$('quick-ai-description').textContent='Студийный фон и тени без OpenAI. Номер и логотип появятся на обоих плакатах.';
     // Retired expert, demo and duplicate AI actions are not part of the
     // production flow. Preserve their DOM for existing handlers, but NEVER
     // reveal additional paid buttons from an old mode switch.
@@ -326,7 +330,7 @@
       }else{
         setStatus(checked('use-openai')?'Шаблон с AI-фоном':'Без AI · бесплатно',
           checked('use-openai')?'Два платных запроса. Сохраним ваши фотографии и данные.':
-            'Два макета по шаблону · 4:3 и 9:16. Платных запросов нет.');
+            isStudio()?'Вариант A · 4:3 и 9:16. Без платных запросов.':'Два макета по шаблону · 4:3 и 9:16. Платных запросов нет.');
       }
     }
   }
@@ -510,6 +514,7 @@
   }
   function busy(on){
     isBusy=on;
+    $('side-a').disabled=on;
     $('generate-btn').disabled=on;
     if($('new-variation-btn'))$('new-variation-btn').disabled=on;
     if($('verify-posters'))$('verify-posters').disabled=on||!apiReady||!isHybrid();
@@ -593,12 +598,13 @@
       $('generated-previews').hidden=false;
       $('download-panel').hidden=false;
       const rasterOnly=Boolean(latest.raster_only);
-      const protectedMode=latest.generation_mode==='protected';
+      const studio=latest.generation_mode==='protected_local';
+      const protectedMode=studio||latest.generation_mode==='protected';
       const hasReview=rasterOnly||protectedMode;
-      if($('new-variation-btn'))$('new-variation-btn').hidden=!hasReview||Boolean(latest.refinement);
+      if($('new-variation-btn'))$('new-variation-btn').hidden=studio||!hasReview||Boolean(latest.refinement);
       if($('poster-review-status')){
         const review=latest.poster_review;
-        $('poster-review-status').hidden=!hasReview;
+        $('poster-review-status').hidden=!hasReview||studio;
         if(!hasReview&&$('poster-review-details'))$('poster-review-details').hidden=true;
         if(hasReview){
           const messages={issues_found:'НЕ ДЛЯ ПУБЛИКАЦИИ: AI-сверка выявила расхождения или непроверенные данные: '+(review?.issues_count??'—')+'.',no_issues_detected:'AI-сверка не выявила расхождений в проверенных полях. Это не гарантия точности.',unavailable:'AI-сверка недоступна; изображения сохранены, требуется ручная сверка.',not_requested:'AI-сверка не запускалась; требуется ручная сверка.'};
@@ -653,7 +659,7 @@
           :'ZIP содержит оба AI-дизайна, точные редактируемые SVG, стилевые параметры и исходные материалы.');
       document.querySelector('.result-disclaimer').textContent=protectedMode
         ?'Проверена целостность исходных слоёв в обоих SVG. '+
-          (latest.protection?.placement?'Наклейка размещена в подтверждённой области. ':'Маркировка на фото сохранена. ')+
+          (latest.protection?.placement?.variant==='A'?'Вариант A · номер '+latest.protection.placement.number+' и логотип из предпросмотра. ':latest.protection?.placement?'Наклейка размещена в подтверждённой области. ':'Маркировка на фото сохранена. ')+
           (latest.protection?.adjusted_layouts?.length?'Размещение адаптировано под объём текста. ':'')+
           'Проверьте фон, контуры и читаемость обоих плакатов перед публикацией.'
         :rasterOnly
@@ -661,7 +667,7 @@
         :'Текст и числа вставлены точно из вашей формы; AI лишь подбирал шрифт, цвет и масштаб. Проверьте читаемость, фотографию и логотип. SVG можно исправить в CorelDRAW.';
       setStatus(rasterOnly?'Требуется проверка':'Готово',rasterOnly
         ?('Сохранены два AI-черновика 4:3 и 9:16 без обрезки; ребрендирован только прицеп на фото «'+(latest.selected_photo?.name||'выбранное главное')+'». Проверьте все факты.')
-        :(protectedMode?'Оформление ИИ с исходным фото':isAiPro()?'Выбранный AI-дизайн':'Шаблон')+': PNG, JPEG, CorelDRAW SVG и ZIP готовы.','done');
+        :(studio?'Вариант A без OpenAI':protectedMode?'Оформление ИИ с исходным фото':isAiPro()?'Выбранный AI-дизайн':'Шаблон')+': PNG, JPEG, CorelDRAW SVG и ZIP готовы.','done');
       presentRefinement();
       $('download-panel').scrollIntoView({behavior:'smooth',block:'start'});
   }
@@ -882,7 +888,7 @@
   }
 
   function reviewState(){
-    return JSON.stringify([formBrief(),isHybrid(),isAiPro(),checked('use-openai'),
+    return JSON.stringify([formBrief(),isHybrid(),isAiPro(),sideA(),checked('use-openai'),
       checked('verify-posters'),checked('use-demo'),get('image-model'),get('image-quality'),
       window.PromoAssets.revision(),selectedAiConcept]);
   }
@@ -912,11 +918,13 @@
     });
     if(!response.ok)throw new Error(await readError(response));
     const {brief,copy}=await response.json();
-    const prompt=isHybrid()?'':
+    if(sideA()&&(!selected?.selected_assets?.primary_photo||!selected?.selected_assets?.logo))
+      throw new Error('Для варианта A выберите основное фото и логотип PNG с прозрачным фоном.');
+    const prompt=(isHybrid()||isStudio())?'':
       ((promptDirty||!get('promo-prompt').trim())?await buildPrompt():get('promo-prompt').trim());
     ensureCurrent();
     if(selected!==window.PromoAssets.getReport())throw new Error('Проверьте обновлённый выбор файлов.');
-    const accepted=await briefReview.review({brief,copy,report:selected,hybrid:isHybrid(),paid,
+    const accepted=await briefReview.review({brief,copy,report:selected,hybrid:isHybrid(),paid,variantA:sideA(),
       verify:checked('verify-posters'),variation:isHybrid()&&newVariation,demo:checked('use-demo')});
     if(!accepted)return null;
     ensureCurrent();
@@ -1023,8 +1031,8 @@
       else fileIds.forEach(id=>appendFiles(form,id));
       form.append('use_openai',String(isHybrid()||checked('use-openai')));
       form.append('use_demo',String(checked('use-demo')));
-      form.append('generation_mode',isAiPro()?'ai_pro':isHybrid()?'protected':'template');
-      if(isHybrid()&&approved.placement)form.append('brand_placement',JSON.stringify(approved.placement));
+      form.append('generation_mode',isStudio()?'protected_local':isAiPro()?'ai_pro':isHybrid()?'protected':'template');
+      if((isHybrid()||isStudio())&&approved.placement)form.append('brand_placement',JSON.stringify(approved.placement));
       if(isHybrid()&&posterVariation)form.append('poster_variation',posterVariation);
       if(isHybrid()&&checked('verify-posters'))form.append('verify_posters','true');
       if(isAiPro()){
@@ -1050,7 +1058,8 @@
       presentGeneratedResult();
     }catch(error){
       setStatus(latest?.review_pending?'Плакаты сохранены, статус сверки неизвестен':'Не удалось создать файлы',
-        'Проверьте статус задания. Не повторяйте платную генерацию автоматически.');
+        paidRendering?'Проверьте статус задания. Не повторяйте платную генерацию автоматически.':
+          'Проверьте материалы и параметры задания.');
       if(/файл|фото|ракурс|материал/i.test(error.message||'')){
         $('pro-workspace').open=true;
         $('asset-review-details').open=true;
@@ -1115,6 +1124,7 @@
   function clearForm(){
     for(const id of ['brand','model','category','slogan','design-notes','design-actions','claims','specs','benefits','proof-points','dimensions','price','phones','promo-prompt'])set(id,'');
     invalidateAiConcepts();
+    $('side-a').checked=false;
     $('mode-hybrid').checked=apiReady;
     $('mode-ai-pro').checked=false;
     $('mode-template').checked=!apiReady;
@@ -1390,6 +1400,9 @@
     $('promo-prompt-status').classList.remove('is-stale');
     $('promo-prompt-status').textContent='Промпт изменён вручную. Он будет отправлен для AI-сцены и сохранён в ZIP.';
     invalidateResult();
+  });
+  $('side-a').addEventListener('change',()=>{
+    invalidateResult();refreshGenerationMode();clearError();
   });
   $('verify-posters').addEventListener('change',refreshGenerationMode);
   $('quick-ai-toggle').addEventListener('change',()=>{

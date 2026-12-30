@@ -28,7 +28,7 @@ def _json(data):
 
 def generate(storage: Path, brief, photo, logo, drawing, reference, report, originals,
              *, model, quality, variation="", placement="", verify=False,
-             progress=None, on_ready=None):
+             progress=None, on_ready=None, studio=False):
     def stage(text):
         if progress:
             progress(text)
@@ -41,42 +41,54 @@ def generate(storage: Path, brief, photo, logo, drawing, reference, report, orig
         raise ValueError("Проверьте параметры расчёта выгоды.")
     sources = prepare(photo, logo, placement)
     renderer.preflight(copy, sources)
-    plan_input = {**brief, "_protected": 1, "_variation": variation,
-                  "_logo_ratio": sources.logo.width/sources.logo.height if sources.logo else None}
-    stage("OpenAI подбирает композицию, свет и палитру по выбранному ракурсу")
-    def repairs(candidate):
-        return len(renderer.fit_layout(candidate, brief, copy, sources)[1])
+    if studio:
+        if not sources.number or verify:
+            raise ValueError("Для локального варианта A подтвердите маркировку и отключите AI-сверку.")
+        stage("Собираем студийное оформление без OpenAI")
+        plan = {"name": "Студия · Вариант A",
+                "palette": {"foreground": renderer.DARK, "background": "#FFFFFF",
+                            "accent": brief.get("accent") or "#D7122A"},
+                "layouts": {fmt: renderer._roomy_layout(fmt) for fmt in renderer.SIZES}}
+        adjusted = []
+        artwork = {fmt: Image.new("RGB", size, "#D6E4EC") for fmt, size in renderer.SIZES.items()}
+    else:
+        plan_input = {**brief, "_protected": 1, "_variation": variation,
+                      "_logo_ratio": sources.logo.width/sources.logo.height if sources.logo else None}
+        stage("OpenAI подбирает композицию, свет и палитру по выбранному ракурсу")
+        def repairs(candidate):
+            return len(renderer.fit_layout(candidate, brief, copy, sources)[1])
 
-    proposal = art_directed_layout(plan_input, photo, reference,
-                                   before_request=lambda: check_paid_capacity("image", 2),
-                                   assess_layout=repairs)
-    plan, adjusted = renderer.fit_layout(proposal, brief, copy, sources)
-    # No user files or free-form user directions go to Images. The only image
-    # endpoint in this flow is images.generate with a text-only art brief.
-    art_input = {**brief, "design_actions": "", "design_notes": (
-        "Match light and ground perspective to the art direction. Leave the product stage "
-        "empty including any cast shadow. The compositor supplies the actual shadow."
-    )}
-    cache = _default_visual_cache(
-        plan_input, True, [raw for raw in (photo, reference) if raw], model, quality,
-        "protected-art-v1", json.dumps(plan, ensure_ascii=False, sort_keys=True))
-    stage("OpenAI Images создаёт оформление 4:3 и 9:16 без техники, надписей и логотипов")
-    artwork = generate_complete_artworks(art_input, plan, model=model, quality=quality,
-                                         cache_dir=cache, consume_cache=False)
+        proposal = art_directed_layout(plan_input, photo, reference,
+                                       before_request=lambda: check_paid_capacity("image", 2),
+                                       assess_layout=repairs)
+        plan, adjusted = renderer.fit_layout(proposal, brief, copy, sources)
+        # No user files or free-form user directions go to Images. The only image
+        # endpoint in this flow is images.generate with a text-only art brief.
+        art_input = {**brief, "design_actions": "", "design_notes": (
+            "Match light and ground perspective to the art direction. Leave the product stage "
+            "empty including any cast shadow. The compositor supplies the actual shadow."
+        )}
+        cache = _default_visual_cache(
+            plan_input, True, [raw for raw in (photo, reference) if raw], model, quality,
+            "protected-art-v1", json.dumps(plan, ensure_ascii=False, sort_keys=True))
+        stage("OpenAI Images создаёт оформление 4:3 и 9:16 без техники, надписей и логотипов")
+        artwork = generate_complete_artworks(art_input, plan, model=model, quality=quality,
+                                             cache_dir=cache, consume_cache=False)
+    mode = "protected_local" if studio else "protected"
     job = secrets.token_hex(16)
     folder = storage/job
     folder.mkdir(mode=0o700, parents=True)
     prefix = f"/files/{job}/"
     images, jpeg, corel = {}, {}, {}
     audit = {**sources.audit, "formats": {}, "adjusted_layouts": adjusted,
-             "generation_mode": "protected", "image_edit_calls": 0}
+             "generation_mode": mode, "image_edit_calls": 0}
     selected = next(item for item in report["project_assets"]
                     if item["id"] == report["selected_assets"]["primary_photo"])
     review = pending_review() if verify else skipped_review()
     try:
         for fmt, size in renderer.SIZES.items():
             stage(f"Накладываем оригиналы, проверяем текст и слои {fmt}")
-            svg, info = renderer.render(fmt, plan, copy, sources, artwork.pop(fmt))
+            svg, info = renderer.render(fmt, plan, copy, sources, artwork.pop(fmt), studio=studio)
             vector = folder/f"corel_{fmt}.svg"
             raster = folder/f"ai_poster_{fmt}.png"
             jpg = raster.with_suffix(".jpg")
@@ -94,6 +106,8 @@ def generate(storage: Path, brief, photo, logo, drawing, reference, report, orig
         for name, value in (("brief", brief), ("approved_copy", copy), ("layout_spec", plan),
                             ("asset_selection", report), ("protection", audit), ("poster_review", review)):
             (folder/f"{name}.json").write_text(_json(value), encoding="utf-8")
+        if sources.number:
+            (folder/"marked_product.png").write_bytes(png(sources.composite()))
         files = list(folder.iterdir())
         with zipfile.ZipFile(folder/"ai_posters.zip", "w") as archive:
             for path in files:
@@ -109,8 +123,8 @@ def generate(storage: Path, brief, photo, logo, drawing, reference, report, orig
         return {
             "job_id": job, "images": images, "jpeg": jpeg, "corel": corel,
             "zip": prefix+"ai_posters.zip", "brief": prefix+"brief.json",
-            "generation_mode": "protected", "raster_only": False, "ai_used": True,
-            "reference_used": bool(reference), "selected_photo": selected,
+            "generation_mode": mode, "raster_only": False, "ai_used": not studio,
+            "reference_used": bool(reference) and not studio, "selected_photo": selected,
             "selected_assets": report["selected_assets"], "protection": audit,
             "publication_status": "human_review_required", "review_pending": pending,
             "poster_review": review, "review_gate": (

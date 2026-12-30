@@ -175,7 +175,7 @@
   async function loadCreated(fmt){
     if(!STATE.latest||!STATE.latest.images||!STATE.latest.images[fmt]){status('Сначала создайте комплект.',true);return;}
     const path=STATE.latest.images[fmt];
-    const protectedBase=STATE.latest.generation_mode==='protected';
+    const protectedBase=['protected','protected_local'].includes(STATE.latest.generation_mode);
     const allowed=protectedBase?/^\/files\/[a-f0-9]{32}\/ai_poster_(4x3|9x16)\.png$/:
       /^\/files\/[a-f0-9]{32}\/poster_(4x3|9x16)\.png$/;
     if(!allowed.test(path))

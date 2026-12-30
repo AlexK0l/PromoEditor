@@ -146,10 +146,31 @@ def main():
         })
 
         mark = io.BytesIO()
-        Image.new("RGB", (240, 120), "navy").save(mark, "PNG")
+        symbol = Image.new("RGBA", (240, 120))
+        symbol.paste("navy", (12, 12, 228, 108))
+        symbol.save(mark, "PNG")
         page.locator("#logo").set_input_files({
             "name": "customer-logo.png", "mimeType": "image/png", "buffer": mark.getvalue(),
         })
+        # A local proof is mandatory, including after any change to the number.
+        page.locator("#quick-ai-toggle").uncheck()
+        page.locator("#side-a").check()
+        page.locator("#generate-btn").click()
+        page.locator("#brief-review").wait_for()
+        assert "0 платных запросов" in page.locator("#review-cost").inner_text()
+        assert page.locator("#side-number").input_value() == "500"
+        assert page.locator("#confirm-generation").is_disabled()
+        page.locator("#side-angle").select_option("front")
+        page.locator("#decal-preview").click()
+        page.locator(".decal-panel img").wait_for()
+        assert page.locator("#confirm-generation").is_enabled()
+        page.locator("#side-number").fill("515")
+        assert page.locator("#confirm-generation").is_disabled()
+        assert page.locator(".decal-panel img").is_hidden()
+        page.locator("#review-back").click()
+        page.locator("#side-a").uncheck()
+        page.locator("#quick-ai-toggle").check()
+        assert not posts
         assert not page.locator("#verify-posters").is_checked()
         page.locator("#verify-posters").check()
         confirmations = []

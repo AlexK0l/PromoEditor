@@ -12,6 +12,7 @@ from .ai_exact_copy_render import _font_for, _wrap_exact
 from .ai_layout import _intersection, validate_concept, validate_renderability
 from .editable_export import Scene, NS, XLINK, SIZES
 from .protected_assets import digest, png
+from .side_studio import backdrop, ground_shadow
 
 
 ROI = {
@@ -88,18 +89,35 @@ def _bitmap(scene, group, name, data, box):
     return digest(base64.b64decode(el.get(attr).split(",", 1)[1], validate=True))
 
 
-def _place_photo(scene, box, sources, audit):
+def _place_photo(scene, box, sources, audit, studio=False):
     x, y, w, h = box
     photo = sources.photo
     # The entire original remains embedded. Only empty alpha padding can
     # extend past the stage. Project both layers with this same transform.
     left, top, right, bottom = photo.getbbox()
     scale = min((w-26)/(right-left), (h-28)/(bottom-top), 2*w/photo.width, 2*h/photo.height)
+    if sources.number:
+        # Room below the contact patches, including at the short edge.
+        scale = min(scale, h*.912/(bottom-top))
     pw, ph = photo.width*scale, photo.height*scale
     x += (w-(right-left)*scale)/2-left*scale
     y += (h-(bottom-top)*scale)/2-top*scale
     # A separate, inset contact shadow. Never recolour or warp the source.
-    if photo.getchannel("A").getextrema()[0] == 0 and min(pw, ph) >= 1:
+    if sources.number:
+        if studio:
+            floor = backdrop((round(w), round(h)))
+            _bitmap(scene, "background", "studio-ground", png(floor), box)
+        ground = ground_shadow(photo, (round(pw), round(ph)))
+        if ground:
+            shadow, pad = ground
+            # Crop to the hero slot, so a diffuse shadow cannot tint text.
+            sx, sy = x-pad, y-pad
+            crop = (max(0, round(box[0]-sx)), max(0, round(box[1]-sy)),
+                    min(shadow.width, round(box[0]+w-sx)), min(shadow.height, round(box[1]+h-sy)))
+            shadow = shadow.crop(crop)
+            _bitmap(scene, "photos", "contact-shadow", png(shadow),
+                    (sx+crop[0], sy+crop[1], shadow.width, shadow.height))
+    elif photo.getchannel("A").getextrema()[0] == 0 and min(pw, ph) >= 1:
         alpha = photo.getchannel("A").resize((round(pw), round(ph)))
         shadow = Image.new("RGBA", alpha.size, (0, 0, 0, 0))
         shadow.putalpha(alpha.filter(ImageFilter.GaussianBlur(3)).point(lambda a: a*.46))
@@ -109,6 +127,10 @@ def _place_photo(scene, box, sources, audit):
         (dx, dy), layer = sources.decal
         audit["decal_layer"] = _bitmap(scene, "logo", "approved-decal", png(layer),
                                        (x+dx*scale, y+dy*scale, layer.width*scale, layer.height*scale))
+    if sources.number:
+        (dx, dy), layer = sources.number
+        audit["number_layer"] = _bitmap(scene, "logo", "approved-number", png(layer),
+                                        (x+dx*scale, y+dy*scale, layer.width*scale, layer.height*scale))
 
 
 @lru_cache(maxsize=128)
@@ -235,7 +257,7 @@ def _economy(scene, box, roi, ink, accent, art):
                color, 29, 18, True)
 
 
-def _compose(fmt, layout, palette, copy, sources, art=None):
+def _compose(fmt, layout, palette, copy, sources, art=None, *, studio=False):
     if any(_intersection(a, b) for a, b in combinations(layout.values(), 2)):
         raise ValueError("Зоны оформления перекрываются.")
     accent = palette["accent"]
@@ -249,7 +271,7 @@ def _compose(fmt, layout, palette, copy, sources, art=None):
     audit = {}
     if art is not None:
         _bitmap(scene, "background", "artwork", png(art), (0, 0, scene.w, scene.h))
-        _place_photo(scene, boxes["hero"], sources, audit)
+        _place_photo(scene, boxes["hero"], sources, audit, studio)
 
     x, y, w, h = boxes["header"]
     _surface(scene, art, boxes["header"], ink, dark=True)
@@ -314,11 +336,13 @@ def fit_layout(concept, brief, copy, sources):
     return result, adjusted
 
 
-def render(fmt, plan, copy, sources, art):
-    scene, audit = _compose(fmt, plan["layouts"][fmt], plan["palette"], copy, sources, art)
+def render(fmt, plan, copy, sources, art, *, studio=False):
+    scene, audit = _compose(fmt, plan["layouts"][fmt], plan["palette"], copy, sources, art, studio=studio)
     for name, image in (("photo_layer", sources.photo), ("logo_layer", sources.logo)):
         if image is not None and audit.get(name) != digest(png(image)):
             raise ValueError("Нарушена целостность исходного слоя.")
     if audit.get("decal_layer") != sources.audit.get("decal_sha256"):
         raise ValueError("Слой наклейки отличается от предпросмотра.")
+    if audit.get("number_layer") != sources.audit.get("number_sha256"):
+        raise ValueError("Номер на борту отличается от предпросмотра.")
     return scene.export(), audit

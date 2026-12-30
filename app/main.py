@@ -172,7 +172,7 @@ def config():
             'logout_csrf_token':issue_form_token('logout') if auth_enabled() else None,
             'image_models':['gpt-image-2.5-flare','gpt-image-2.5-sunburst'],
             'max_file_mb':20,'max_files':MAX_FILES,'multi_assets':True,'asset_analysis':True,'formats':[{'id':'4x3','size':[1440,1080]},{'id':'9x16','size':[1080,1920]}],
-            'preview':True,'generation_modes':['protected','hybrid','ai_pro','template'],'ai_concepts':3,'reference_required':False,
+            'preview':True,'generation_modes':['protected','protected_local','hybrid','ai_pro','template'],'ai_concepts':3,'reference_required':False,
             'export_formats':['png','jpeg','svg'],'editable_format':'svg'}
 
 
@@ -1311,7 +1311,11 @@ async def protected_preview(request: Request):
         def render():
             sources=prepare(photo[0][1],logo[0][1],placement,preview=True)
             result=sources.composite()
-            result.thumbnail((1440,1080),Image.Resampling.LANCZOS)
+            if sources.number and form.get('generation_mode') == 'protected_local':
+                from .side_studio import studio_view
+                result=studio_view(result)
+            else:
+                result.thumbnail((1440,1080),Image.Resampling.LANCZOS)
             return Response(png(result), media_type='image/png', headers={
                 'X-Placement-Preview':sources.audit['preview'],'Cache-Control':'no-store'})
         return await asyncio.to_thread(render)
@@ -1512,7 +1516,7 @@ async def generate(request:Request):
     if int(request.headers.get('content-length') or 0)>MAX_ALL:
         raise HTTPException(413,detail='Превышен общий лимит загрузки 68 МБ')
     form=await request.form()
-    if str(form.get('generation_mode','template')) in ('hybrid','protected'):
+    if str(form.get('generation_mode','template')) in ('hybrid','protected','protected_local'):
         if not MAIN_AI_GENERATION_SLOT.acquire(blocking=False):
             raise HTTPException(409,detail=(
                 'На VPS уже выполняется одна AI-генерация. Дождитесь её '
@@ -1540,9 +1544,13 @@ async def _generate_from_form(form, progress=None, on_ready=None):
     variation_id=_poster_variation(form) if mode in ('hybrid','protected') else ''
     # Style examples are optional for every mode, including reference_pro.
     # Without an uploaded example, the model creates its own campaign.
-    if mode not in ('ai_pro','template','hybrid','protected'):
+    studio = mode == 'protected_local'
+    if mode not in ('ai_pro','template','hybrid','protected','protected_local'):
         raise HTTPException(400,detail='Неподдерживаемый режим создания.')
-    if mode=='protected':
+    if studio and (use_openai or form.get('reviewed_assets') != 'true'
+                   or str(form.get('verify_posters','false')).lower() == 'true'):
+        raise HTTPException(400,detail='Для студии подтвердите материалы и отключите OpenAI.')
+    if mode=='protected' or studio:
         # The browser submits the normalized brief it actually displayed.
         # Reject payloads that would otherwise be silently truncated here.
         submitted=json.loads(raw)
@@ -1600,7 +1608,7 @@ async def _generate_from_form(form, progress=None, on_ready=None):
     background_raw=chosen_bytes(report,records,'background')
     references=chosen_bytes(report,records,'references')
     reference_example_raw=chosen_bytes(report,records,'reference_example')
-    if mode=='protected' and not hero_raw:
+    if (mode=='protected' or studio) and not hero_raw:
         raise HTTPException(400,detail='Выберите исходное фото товара.')
     if mode=='hybrid':
         # Legacy API clients may explicitly request the original raster engine.
@@ -1638,12 +1646,12 @@ async def _generate_from_form(form, progress=None, on_ready=None):
     drawing_id=report['selected_assets']['drawing']
     drawing_source_pdf=None
     if drawing_raw and drawing_id and records[drawing_id]['name'].lower().endswith('.pdf'):
-        if mode in ('hybrid','protected'):
+        if mode in ('hybrid','protected') or studio:
             drawing_source_pdf=drawing_raw
         try:drawing_raw=await asyncio.to_thread(pdf_first_page_png,drawing_raw)
         except ValueError as exc:raise HTTPException(400,detail=str(exc))
     try:
-        if mode in ('hybrid','protected'):
+        if mode in ('hybrid','protected') or studio:
             selected_id=report['selected_assets']['primary_photo']
             selected_source={
                 'id':selected_id,
@@ -1661,10 +1669,10 @@ async def _generate_from_form(form, progress=None, on_ready=None):
                 for item in records.values()
                 if item['kind'] == kind and item['preference'] != 'exclude'
             ][:2]
-            style_board=combine_style_references(
+            style_board=None if studio else combine_style_references(
                 customer_style_files[0] if customer_style_files else None,
                 customer_style_files[1:])
-            if mode=='protected':
+            if mode=='protected' or studio:
                 from .protected_poster import generate as generate_protected
                 originals = {}
                 for key in ('primary_photo','logo','drawing','secondary_photo'):
@@ -1677,7 +1685,7 @@ async def _generate_from_form(form, progress=None, on_ready=None):
                     style_board, report, originals,
                     model=str(form.get('model','gpt-image-2.5-flare')),
                     quality=str(form.get('quality','medium')), variation=variation_id,
-                    placement=form.get('brand_placement',''), progress=progress, on_ready=on_ready,
+                    placement=form.get('brand_placement',''), progress=progress, on_ready=on_ready, studio=studio,
                     verify=str(form.get('verify_posters','false')).lower()=='true')
             del groups,records,report,background_raw,references
             import gc
@@ -1712,6 +1720,8 @@ async def _generate_from_form(form, progress=None, on_ready=None):
         raise HTTPException(400,detail=str(exc))
     except Exception as exc:
         # Strip secrets, upstream credentials, and prompt text from server error output.
+        if studio:
+            raise HTTPException(502,detail='Не удалось собрать студийные плакаты. Проверьте фото и разметку.')
         raise HTTPException(502,detail=f'Не удалось создать изображения. Проверьте файлы и доступность OpenAI API. ({type(exc).__name__})')
     return result
 

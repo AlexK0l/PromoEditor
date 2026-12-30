@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from PIL import Image, ImageChops, ImageDraw, ImageOps
 
 from .image_analysis import rendering_copy, validate_image_dimensions
+from .side_branding import _perspective, markings, validate_panel
 
 
 def digest(raw):
@@ -43,7 +44,8 @@ def parse_placement(value):
     if not isinstance(value, str) or len(value) > 1024:
         raise ValueError("Неверная разметка логотипа.")
     data = json.loads(value)
-    if not isinstance(data, dict) or set(data) - {"points", "cover", "preview"}:
+    variant_a = isinstance(data, dict) and data.get("variant") == "A"
+    if not isinstance(data, dict) or (not variant_a and set(data) - {"points", "cover", "preview"}):
         raise ValueError("Выберите четыре угла области логотипа.")
     pts = data.get("points")
     if not isinstance(pts, list) or len(pts) != 4 or any(
@@ -57,29 +59,12 @@ def parse_placement(value):
         a, b = pts[(i+2) % 4]
         if (u-x)*(b-y) - (v-y)*(a-x) < .00004:
             raise ValueError("Отметьте выпуклую область по часовой стрелке, начиная слева вверху.")
+    if variant_a:
+        return validate_panel(data)
     cover = data.get("cover")
     if cover is not None and (not isinstance(cover, str) or not re.fullmatch("#[0-9a-fA-F]{6}", cover)):
         raise ValueError("Укажите цвет подложки в формате #RRGGBB.")
     return {"points": pts, "cover": cover, "preview": data.get("preview")}
-
-
-def _perspective(points, w, h):
-    """Solve inverse homography from destination pixels to the flat sticker."""
-    rows = []
-    for (x, y), (u, v) in zip(points, ((0, 0), (w, 0), (w, h), (0, h))):
-        rows.extend(([x, y, 1, 0, 0, 0, -x*u, -y*u, u],
-                     [0, 0, 0, x, y, 1, -x*v, -y*v, v]))
-    for i in range(8):
-        pivot = max(range(i, 8), key=lambda k: abs(rows[k][i]))
-        rows[i], rows[pivot] = rows[pivot], rows[i]
-        scale = rows[i][i]
-        if abs(scale) < 1e-10:
-            raise ValueError("Углы наклейки расположены слишком близко.")
-        rows[i] = [v / scale for v in rows[i]]
-        for j in range(8):
-            if i != j:
-                rows[j] = [v - rows[j][i]*k for v, k in zip(rows[j], rows[i])]
-    return tuple(row[-1] for row in rows)
 
 
 def _sticker(photo, logo, placement):
@@ -116,12 +101,14 @@ class Sources:
     logo: Image.Image | None
     decal: tuple | None
     audit: dict
+    number: tuple | None = None
 
     def composite(self):
         image = self.photo.copy()
-        if self.decal:
-            xy, layer = self.decal
-            image.alpha_composite(layer, xy)
+        for item in (self.decal, self.number):
+            if item:
+                xy, layer = item
+                image.alpha_composite(layer, xy)
         return image
 
 
@@ -133,15 +120,19 @@ def prepare(photo_raw, logo_raw, placement_json="", *, preview=False):
              "logo_layer_size": list(logo.size) if logo else None,
              "logo_sha256": digest(logo_raw) if logo_raw else None,
              "placement": None}
-    decal = None
+    decal = number = None
     if placement:
         if logo is None:
             raise ValueError("Для наклейки нужен исходный файл логотипа.")
-        token = placement.pop("preview")
+        token = placement.pop("preview", None)
         audit["placement"] = placement
-        decal = _sticker(photo, logo, placement)
+        if placement.get("variant") == "A":
+            decal, number = markings(photo, logo, placement)
+            audit["number_sha256"] = digest(png(number[1]))
+        else:
+            decal = _sticker(photo, logo, placement)
         audit["decal_sha256"] = digest(png(decal[1]))
         audit["preview"] = digest(json.dumps(audit, sort_keys=True).encode())
         if not preview and token != audit["preview"]:
             raise ValueError("Разметка или файлы изменились. Подтвердите новый предпросмотр.")
-    return Sources(photo, logo, decal, audit)
+    return Sources(photo, logo, decal, audit, number)

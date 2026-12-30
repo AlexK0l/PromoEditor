@@ -230,7 +230,7 @@
     block.append(row);
   }
   let approvedPlacement=null,lastDecal=null;
-  function placementEditor(block,photo,logo){
+  function placementEditor(block,photo,logo,brief,variantA,studio){
     const confirm=$('confirm-generation');
     const panel=el('div','decal-panel');
     const enabled=el('input');
@@ -238,7 +238,10 @@
     enabled.id='decal-enable';
     const title=el('label','decal-choice');
     title.append(enabled,el('strong','','Добавить логотип на борт в обоих форматах'));
-    panel.append(title,el('p','review-note','Без наклейки логотип будет только в шапке, исходные надписи на фото сохранятся. Если в файле логотипа есть фон, он попадёт на наклейку.'));
+    if(variantA){
+      enabled.checked=true;
+      panel.append(el('strong','','Вариант A · номер у площадки, знак над осями'));
+    }else panel.append(title,el('p','review-note','Без наклейки логотип будет только в шапке, исходные надписи на фото сохранятся. Если в файле логотипа есть фон, он попадёт на наклейку.'));
     const controls=el('div','decal-controls');
     const canvas=el('canvas');
     canvas.id='decal-canvas';
@@ -251,18 +254,74 @@
     color.value='#ffffff';
     color.setAttribute('aria-label','Цвет подложки');
     label.append(cover,el('span','','Закрыть прежнюю надпись сплошным цветом только внутри рамки'),color);
+    // The presets define only the four corners of the bare panel. Both
+    // markings are projected from the same panel by the protected renderer.
+    const options=el('div','side-a-options');
+    const number=el('input'),front=el('select'),angle=el('select');
+    const fromModel=(brief.model.match(/(?:^|[^0-9])([0-9]{1,4})\s*$/)||[])[1]||'';
+    number.id='side-number';number.inputMode='numeric';number.maxLength=4;
+    number.value=fromModel;
+    front.id='side-front';angle.id='side-angle';
+    const angles={
+      front:[[660,106],[1220.5,248],[1222,440],[717,510]],
+      rear:[[90,235],[801,105],[801,469],[108,425]]
+    };
+    const field=(title,input)=>{
+      const group=el('label','side-a-field');
+      group.append(el('span','',title),input);
+      return group;
+    };
+    angle.append(new Option('Отметить вручную','manual'),new Option('ZubrTrail · спереди','front'),
+      new Option('ZubrTrail · сзади','rear'));
+    front.append(new Option('Слева','left'),new Option('Справа','right'));
+    const numberHint=el('small');
+    const numberField=field('Номер на борту',number);
+    numberField.append(numberHint);
+    const boxControls={};
+    const adjustments=el('details','side-a-adjust');
+    adjustments.append(el('summary','','Положение и размер маркировки'));
+    for(const [key,name,defaults] of [['number_box','Номер',[.164,.513,1]],['logo_box','Логотип',[.741,.481,1]]]){
+      const group=el('div','side-a-options');
+      boxControls[key]=defaults.map((initial,i)=>{
+        const input=el('input');
+        input.type='range';input.min=i===2?'50':'0';input.max=i===2?'140':'100';
+        input.step='0.1';input.value=String(initial*100);input.id=key+'-'+i;
+        const caption=['От переднего края','От верха','Размер'][i];
+        input.setAttribute('aria-label',name+' · '+caption);
+        const label=field(caption,input),value=el('output');
+        input.oninput=()=>{value.textContent=Number(input.value)+' %';invalidate();};
+        label.append(value);group.append(label);
+        return {input,value,initial};
+      });
+      adjustments.append(el('strong','',name),group);
+    }
+    const box=key=>boxControls[key].map(({input})=>Number(input.value)/100);
+    function setBoxes(data){
+      for(const [key,controls] of Object.entries(boxControls))controls.forEach(({input,value,initial},i)=>{
+        input.value=String((data?.[key]?.[i]??initial)*100);
+        value.textContent=Number(input.value)+' %';
+      });
+    }
+    setBoxes();
+    adjustments.append(button('Сбросить размеры и положение',()=>{setBoxes();invalidate();}));
+    options.append(numberField,field('Передняя площадка',front),field('Разметка борта',angle));
+    const guide=el('p','review-note',variantA?
+      'Для двух исходных фото ZubrTrail выберите готовую разметку. Для другого снимка отметьте углы всего борта от верхнего левого по часовой стрелке. Углы можно перетаскивать.':
+      'Отметьте четыре угла по часовой стрелке, начиная с левого верхнего. Выбирайте ровную панель без рёбер, петель и колёс. Затем проверьте наклейку.');
     const preview=el('img');
     preview.alt='Наклейка на исходном фото, одинаковая для обоих форматов';
-    const check=button('Проверить наклейку бесплатно',async()=>{
+    const check=button(variantA?'Показать маркировку бесплатно':'Проверить наклейку бесплатно',async()=>{
       if(points.length!==4||busy)return;
       const ticket=++version;
       busy=true;
       refresh();
-      const request={points,cover:cover.checked?color.value:null};
+      const request=variantA?{variant:'A',points:points.slice(),number:number.value,front:front.value,
+        number_box:box('number_box'),logo_box:box('logo_box')}:{points,cover:cover.checked?color.value:null};
       const data=new FormData();
       data.append('photo',photo);
       data.append('logo',logo);
       data.append('brand_placement',JSON.stringify(request));
+      if(studio)data.append('generation_mode','protected_local');
       try{
         const response=await fetch('/api/protected-preview',{method:'POST',body:data});
         if(!response.ok)throw new Error((await response.json()).detail||'Не удалось проверить область.');
@@ -276,7 +335,7 @@
         await preview.decode();
         if(ticket!==version||!dialog.open||!panel.isConnected)return;
         approvedPlacement={...request,preview:previewId};
-        lastDecal={photo,logo,points:points.slice(),cover:request.cover};
+        lastDecal={photo,logo,...request,points:points.slice(),model:brief.model,angle:angle.value};
         busy=false;
         refresh();
         preview.scrollIntoView({block:'center'});
@@ -288,11 +347,13 @@
       }
     });
     check.id='decal-preview';
-    const undo=button('Отменить точку',()=>{points.pop();invalidate();});
-    const reset=button('Заново',()=>{points=[];invalidate();});
+    const undo=button('Отменить точку',()=>{points.pop();angle.value='manual';invalidate();});
+    const reset=button('Заново',()=>{points=[];angle.value='manual';invalidate();});
     const toolbar=el('div','decal-toolbar');
     toolbar.append(undo,reset,check);
-    controls.append(el('p','review-note','Отметьте четыре угла по часовой стрелке, начиная с левого верхнего. Выбирайте ровную панель без рёбер, петель и колёс. Затем проверьте наклейку.'),canvas,label,toolbar,status,preview);
+    if(variantA)controls.append(options,guide,canvas,adjustments);
+    else controls.append(guide,canvas,label);
+    controls.append(toolbar,status,preview);
     panel.append(controls);
     block.append(panel);
     let version=0,points=[],busy=false;
@@ -324,11 +385,16 @@
       undo.disabled=reset.disabled=busy||!points.length;
       color.disabled=busy||!cover.checked;
       cover.disabled=busy;
-      check.disabled=busy||points.length!==4||!!approvedPlacement;
+      const validNumber=!variantA||/^[0-9]{1,4}$/.test(number.value);
+      numberHint.textContent=!validNumber?'Введите от 1 до 4 цифр':number.value===fromModel?
+        'Из поля «Модель»':fromModel?'Вручную · в названии модели указано '+fromModel:'Вручную';
+      numberHint.classList.toggle('review-warning',!validNumber||!!fromModel&&fromModel!==number.value);
+      check.disabled=busy||points.length!==4||!!approvedPlacement||!validNumber;
       preview.hidden=!approvedPlacement;
       status.textContent=busy?'Готовим бесплатный просмотр…':approvedPlacement?
-        'Проверьте результат ниже. При запуске наклейка попадёт на оба плаката.':
-        points.length===4?'Нажмите «Проверить наклейку бесплатно».':'Выбрано углов — '+points.length+' из 4';
+        (variantA?'Проверьте номер и логотип. Они должны быть на сплошной части борта и не закрывать фурнитуру.':
+          'Проверьте результат ниже. При запуске наклейка попадёт на оба плаката.'):
+        !validNumber?'Проверьте номер на борту.':points.length===4?'Нажмите «'+check.textContent+'».':'Выбрано углов — '+points.length+' из 4';
       draw();
     }
     function invalidate(){
@@ -338,6 +404,33 @@
       busy=false;
       refresh();
     }
+    if(variantA){
+      angle.onchange=()=>{
+        points=(angles[angle.value]||[]).map(([x,y])=>[x/1310,y/818.75]);
+        if(points.length)front.value='left';
+        invalidate();
+      };
+      number.oninput=front.onchange=invalidate;
+      let drag=-1;
+      const coords=event=>{
+        const r=canvas.getBoundingClientRect();
+        return [(event.clientX-r.left)/r.width,(event.clientY-r.top)/r.height].map(v=>Math.max(0,Math.min(1,v)));
+      };
+      canvas.onpointerdown=event=>{
+        if(!source.naturalWidth||busy||points.length!==4||!event.isPrimary)return;
+        const [x,y]=coords(event);
+        drag=points.findIndex(([u,v])=>Math.hypot((u-x)*canvas.clientWidth,(v-y)*canvas.clientHeight)<18);
+        if(drag<0)return;
+        canvas.setPointerCapture(event.pointerId);
+      };
+      canvas.onpointermove=event=>{
+        if(drag<0||!event.isPrimary||busy)return;
+        points[drag]=coords(event);
+        angle.value='manual';invalidate();
+      };
+      canvas.onlostpointercapture=()=>{drag=-1;};
+      canvas.classList.add('side-a-canvas');
+    }
     canvas.addEventListener('click',event=>{
       if(!source.naturalWidth||busy||points.length===4)return;
       const rect=canvas.getBoundingClientRect();
@@ -346,7 +439,12 @@
     });
     enabled.onchange=cover.onchange=color.onchange=invalidate;
     source.onload=draw;
-    if(lastDecal?.photo===photo&&lastDecal.logo===logo){
+    if(lastDecal?.photo===photo&&lastDecal.logo===logo&&variantA===(lastDecal.variant==='A')){
+      if(variantA){
+        front.value=lastDecal.front;angle.value=lastDecal.angle;
+        if(lastDecal.model===brief.model)number.value=lastDecal.number;
+        setBoxes(lastDecal);
+      }
       enabled.checked=true;
       points=lastDecal.points.slice();
       cover.checked=!!lastDecal.cover;
@@ -357,11 +455,11 @@
       version++;
       if(dialog.returnValue==='generate'){
         if(!approvedPlacement)panel.remove();
-        else panel.replaceChildren(el('strong','','Одобренная наклейка на борту'),preview);
+        else panel.replaceChildren(el('strong','',variantA?'Вариант A · номер '+number.value+' и логотип':'Одобренная наклейка на борту'),preview);
       }
     },{once:true});
   }
-  function materials(hybrid,report,demo){
+  function materials(hybrid,report,demo,brief,variantA,studio){
     const block=section('Фото и материалы',report?'asset-files-details':'hero');
     const selected=report?.selected_assets||{};
     const rows=assets.rows();
@@ -385,7 +483,7 @@
     block.append(cards);
     const photo=rows.find(item=>item.id===selected.primary_photo)?.file;
     const logo=rows.find(item=>item.id===selected.logo)?.file;
-    if(hybrid&&photo&&logo)placementEditor(block,photo,logo);
+    if(hybrid&&photo&&logo)placementEditor(block,photo,logo,brief,variantA,studio);
     else if(hybrid)block.append(el('p','review-note','Без файла логотипа сохраняется исходная маркировка фотографии.'));
     const files=report?.project_assets||[];
     if(hybrid&&files.find(item=>item.id===selected.primary_photo)?.alpha===false)
@@ -398,13 +496,14 @@
       if(file.preference==='exclude')role='Исключён';
       else if(file.id===selected.drawing)role=hybrid?'Габариты из формы, оригинал чертежа в ZIP':'Чертёж для технического листа';
       else if(file.kind==='document')role='Документ · только перенесённые в форму данные';
+      else if(studio)role='Не используется в студийной сборке';
       else if(hybrid&&references.includes(file.id))role='Образец стиля, без заимствования цифр';
       else if(!hybrid&&file.selected)role='Дополнительный материал шаблона';
       else if(hybrid&&file.kind==='photo')role='Этот ракурс в ИИ не отправляется';
       line(block,'',file.name,role);
     }
   }
-  function copySections(brief,copy,hybrid){
+  function copySections(brief,copy,hybrid,studio){
     const base=section('Товар и контакты','model');
     for(const [id,title] of [['model','Модель'],['brand','Бренд'],['category','Тип товара'],['slogan','Заголовок']]){
       if(brief[id])line(base,title,brief[id],source(id));
@@ -417,10 +516,10 @@
     brief.phones.forEach((value,i)=>line(base,'Телефон',value,source('phones',i)));
     if(!brief.phones.length)line(base,'Телефоны','Не указаны','');
     const design=section('Оформление','creative-notes');
-    const style=hybrid&&brief.style!=='reference_pro'?'Обычное оформление ИИ':$('style').selectedOptions[0].textContent;
+    const style=studio?'Студийный фон · Вариант A':hybrid&&brief.style!=='reference_pro'?'Обычное оформление ИИ':$('style').selectedOptions[0].textContent;
     line(design,'Стиль',style,source('style'));
     line(design,'Акцент',brief.accent,source('accent'));
-    if(brief.design_notes)line(design,hybrid?'Пожелания для ИИ':'Пожелания в описании проекта',brief.design_notes,source('design-notes'));
+    if(brief.design_notes)line(design,studio?'Пожелания сохранены, студийный фон задан программой':hybrid?'Пожелания для ИИ':'Пожелания в описании проекта',brief.design_notes,source('design-notes'));
     if(brief.design_actions)line(design,$('design-actions').closest('label').hidden?
       'Инструкции для фона · в этом режиме не применяются':'Инструкции для фона',brief.design_actions,source('design-actions'));
     for(const [id,title,items] of [['claims','Короткие преимущества',brief.hero_claims],
@@ -449,7 +548,8 @@
     roi.append(el('p','review-note','Расчёт по вашим условиям. Расходы на эксплуатацию в него не входят.'));
   }
 
-  function review({brief,copy,report,hybrid,paid,verify,variation,demo}){
+  function review({brief,copy,report,hybrid,paid,verify,variation,demo,variantA=false}){
+    const studio=variantA&&!paid;
     body.replaceChildren();
     approvedPlacement=null;
     $('confirm-generation').disabled=false;
@@ -462,17 +562,17 @@
     }
     body.append(formats);
     const description=el('div','review-about');
-    description.append(el('strong','',hybrid?'OpenAI · исходное фото и логотип · PNG, JPEG и SVG':paid?'Шаблон с ИИ-фоном':'Бесплатный шаблон · SVG, PNG и JPEG'),
-      el('p','',hybrid?
-        'ИИ увидит уменьшенное фото и примеры стиля для выбора композиции. Генератор изображений получит только описание оформления. Программа добавит исходное фото, логотип, текст и расчёты отдельными слоями. Проверьте фон и результат перед публикацией.':
+    description.append(el('strong','',studio?'Вариант A · студия без OpenAI':hybrid?'OpenAI · исходное фото и логотип · PNG, JPEG и SVG':paid?'Шаблон с ИИ-фоном':'Бесплатный шаблон · SVG, PNG и JPEG'),
+      el('p','',studio?'Оба плаката используют выбранный ракурс, исходный логотип в шапке и маркировку на борту. Нейтральный фон и тени формируются локально.':
+        hybrid?'ИИ увидит уменьшенное фото и примеры стиля для выбора композиции. Генератор изображений получит только описание оформления. Программа добавит исходное фото, логотип, текст и расчёты отдельными слоями. Проверьте фон и результат перед публикацией.':
         'Программа разместит фото и текст по шаблону. В каждом формате поместится часть данных. Проверьте также технический лист.'));
     if(hybrid)description.append(el('p','',variation?
       'Новый вариант запустит новые платные запросы.':'При повторе того же задания возможна экономия за счёт кэша.'));
     if(ids.some(id=>sources(id).includes(preset)))description.append(el('p','review-warning',
       'В задании есть данные примера ZubrTrail 500. Сверьте цену, телефоны и характеристики со своими документами.'));
     body.append(description);
-    materials(hybrid,report,demo);
-    copySections(brief,copy,hybrid);
+    materials(hybrid||studio,report,demo,brief,variantA,studio);
+    copySections(brief,copy,hybrid||studio,studio);
     const links=$('review-jumps');
     links.replaceChildren();
     for(const [field,name] of [['asset-files-details','Фото'],['model','Цена и контакты'],
