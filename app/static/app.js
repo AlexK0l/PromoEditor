@@ -60,13 +60,14 @@
   window.addEventListener('load',()=>{
     const grid=document.querySelector('.composer-grid');
     const icon=document.querySelector('.dropzone .drop-icon svg');
-    const healthy=Boolean(grid&&icon
+    // The main stylesheet hides the emergency notice. Font choice (including
+    // an OS fallback while Monolit loads) is independent of layout health.
+    const notice=$('stylesheet-error');
+    const healthy=Boolean(grid&&icon&&notice
       &&window.getComputedStyle(grid).display==='grid'
       &&icon.getBoundingClientRect().width<=35
-      &&window.getComputedStyle(document.body).fontFamily
-        .toLowerCase().includes('sans-serif'));
+      &&window.getComputedStyle(notice).display==='none');
     if(!healthy){
-      const notice=$('stylesheet-error');
       if(notice)notice.style.setProperty('display','block','important');
       const generate=$('generate-btn');
       if(generate)generate.disabled=true;

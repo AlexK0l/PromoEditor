@@ -26,7 +26,8 @@ def main():
         page=browser.new_page(accept_downloads=True,viewport={"width":1360,"height":900})
         errors=[]
         page.on("pageerror",lambda error: errors.append(str(error)))
-        page.goto(BASE,wait_until="domcontentloaded")
+        # Wait for the app's load-time stylesheet guard before inspecting it.
+        page.goto(BASE,wait_until="load")
         # The original screenshot had Times New Roman body text and huge
         # SVG icons even though the VPS returned HTTP 200 for all CSS files.
         # Validate ACTUAL computed layout, not just an asset response status.
@@ -39,8 +40,17 @@ def main():
             "(el)=>Math.round(el.getBoundingClientRect().width)") == 25
         assert page.locator(".dropzone .drop-icon svg").evaluate(
             "(el)=>Math.round(el.getBoundingClientRect().width)") == 25
-        assert "sans-serif" in page.locator("body").evaluate(
-            "(el)=>getComputedStyle(el).fontFamily").lower()
+        assert page.locator("body").evaluate(
+            "(el)=>getComputedStyle(el).fontFamily").startswith("Merriweather")
+        assert "Roboto Slab" in page.locator("h1").first.evaluate(
+            "(el)=>getComputedStyle(el).fontFamily")
+        assert page.evaluate("""async () => {
+            const faces = await Promise.all([
+                document.fonts.load('400 15px Merriweather'),
+                document.fonts.load('900 24px "Roboto Slab"')
+            ]);
+            return faces.every(group => group.length && group.every(f => f.status === 'loaded'));
+        }""")
 
         # Reproduce the real failure: browser cannot use ANY linked CSS,
         # despite an otherwise healthy FastAPI server. The HTML response
