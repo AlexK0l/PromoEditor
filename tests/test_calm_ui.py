@@ -52,7 +52,7 @@ def test_essential_first_view_is_one_form_one_switch_one_button():
         assert ident in parser.parents
         assert not parser.parents[ident], (ident, parser.parents[ident])
     assert "Создать рекламный макет" in html
-    assert "Оформить с помощью OpenAI" in html
+    assert "Дизайн OpenAI с исходным фото" in html
     assert "Проверить задание" in html
     assert 'id="brief-review"' in html
     assert 'id="confirm-generation"' in html
@@ -162,7 +162,7 @@ def test_paid_progress_is_explicit_and_cancelling_confirmation_sends_nothing():
     assert generate.index("if(!approved)return;") < generate.index("posterVariation=")
     assert generate.index("if(!approved)return;") < generate.index("fetch(endpoint,")
     assert "await briefReview.review(" in js
-    assert "До 3 платных вызовов OpenAI Images" in js
+    assert "До 2 запросов Images и 1 Responses" in js
     review = (ROOT / "brief-review.js").read_text(encoding="utf-8")
     assert "4:3" in review and "9:16" in review
     assert "до 2 платных Images-запросов для дорисовки полей" not in js
@@ -199,14 +199,15 @@ def test_production_screen_hides_all_retired_demo_and_experimental_controls():
     assert "Проверяем режим" in html
 
 
-def test_native_poster_confirmation_and_explicit_new_variant():
+def test_protected_poster_confirmation_and_explicit_new_variant():
     html, _ = parse_page()
     js = (ROOT / "app.js").read_text(encoding="utf-8")
     confirm = (ROOT / "brief-review.js").read_text(encoding="utf-8")
-    assert "PNG/JPEG, без SVG" in confirm
+    assert "PNG, JPEG и SVG" in confirm
     assert "Создать 2 плаката платно" in confirm
     assert "1 платный Responses-запрос" in confirm
-    assert "Алгоритм вставит" not in confirm
+    assert "isHybrid()?'protected':'template'" in js
+    assert "brand_placement" in js and "/api/protected-preview" in confirm
     assert "2 платных текстово-визуальных" not in confirm
     assert 'id="new-variation-btn"' in html
     assert "form.append('poster_variation',posterVariation)" in js

@@ -148,6 +148,19 @@ def main():
         page.locator("#edit-open-portrait").click()
         page.wait_for_function("document.querySelector('#edit-canvas').width===1080")
         assert page.locator("#edit-canvas").evaluate("(canvas) => [canvas.width,canvas.height]")==[1080,1920]
+        # Protected posters may receive local layers but not destructive AI edits.
+        protected_path="/files/"+"a"*32+"/ai_poster_4x3.png"
+        with urlopen(BASE+generated["images"]["4x3"],timeout=10) as response:
+            wide=response.read()
+        page.route("**"+protected_path,lambda route:route.fulfill(
+            status=200,content_type="image/png",body=wide))
+        page.evaluate("""result => window.dispatchEvent(
+              new CustomEvent('promoeditor:generated',{detail:result}))""",
+            {"generation_mode":"protected","images":{"4x3":protected_path,"9x16":protected_path}})
+        page.locator("#edit-open-landscape").click()
+        page.wait_for_function("document.querySelector('#edit-canvas').width===1440")
+        assert page.locator("#edit-run-ai").is_disabled()
+        assert page.locator("#edit-add-text").is_enabled()
         assert not errors,errors
         browser.close()
     print("Browser editor smoke: upload, add text, cover, PNG, project roundtrip, generated portrait — PASS")

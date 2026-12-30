@@ -2,7 +2,7 @@
 
 Legacy experiments remain in source for compatibility but are NOT visible
 to users. This test verifies the main button accepts the paid confirmation,
-starts a private long AI job, polls through one 502, and shows AI raster.
+checks decal approval, polls through one 502 and handles older raster ZIPs.
 """
 from __future__ import annotations
 
@@ -59,6 +59,11 @@ def main():
                                                  "visuals":[{"id":"price_integrity","status":"issue",
                                                      "observation":"Дублирование НДС","region":[20,810,390,900]}]}}},
         }
+        protected = {**completed, "generation_mode":"protected", "raster_only":False,
+                     "corel":completed["images"], "protection":{"placement":{"points":[]}}}
+        protected.pop("export_geometry")
+        page.route("**/api/poster-archive/import", lambda route: route.fulfill(
+            status=200,content_type="application/json",body=json.dumps(completed)))
         status_requests = []
         def begin_reply(route):
             posts.append(route.request.url)
@@ -70,6 +75,8 @@ def main():
                 assert b'name="refine_action"' in body
             else:
                 assert b'name="expand_posters"' not in body
+                assert b"protected" in body and b"reviewed_assets" in body
+                assert b"brand_placement" in body and b'"preview":' in body
             route.fulfill(status=202, content_type="application/json",
                           body=json.dumps({
                 "task_id": "b" * 32, "status": "running",
@@ -82,7 +89,7 @@ def main():
                 route.fulfill(status=502, body="Bad Gateway",
                               content_type="text/plain")
             elif len(status_requests)==2:
-                ready={**completed,"review_pending":True,"poster_review":{
+                ready={**protected,"review_pending":True,"poster_review":{
                     "status":"unavailable","human_review_required":True}}
                 route.fulfill(status=200,content_type="application/json",body=json.dumps({
                     "status":"running","stage":"Плакаты доступны для скачивания; выполняется AI-сверка",
@@ -91,7 +98,7 @@ def main():
             else:
                 route.fulfill(status=200, content_type="application/json",
                               body=json.dumps({
-                    "status": "complete", "result": completed,
+                    "status": "complete", "result": protected,
                 }))
         page.route("**/api/generate/start", begin_reply)
         page.route("**/api/generate/status/**", polling_reply)
@@ -113,9 +120,7 @@ def main():
         assert page.locator("#generate-btn").is_visible()
         assert page.locator("#quick-ai-toggle").is_checked()
         assert page.locator("#use-openai").is_checked()
-        assert "3 платных Images" in page.locator("#quick-ai-description").inner_text()
-        assert "PNG/JPEG" in page.locator("#quick-ai-description").inner_text()
-        assert "SVG" not in page.locator("#quick-ai-description").inner_text()
+        assert "Фото и логотип берём из ваших файлов" in page.locator("#quick-ai-description").inner_text()
 
         # The single public switch may still explicitly choose free creation.
         page.locator("#quick-ai-toggle").uncheck()
@@ -140,6 +145,11 @@ def main():
             "mimeType": "image/png", "buffer": photo,
         })
 
+        mark = io.BytesIO()
+        Image.new("RGB", (240, 120), "navy").save(mark, "PNG")
+        page.locator("#logo").set_input_files({
+            "name": "customer-logo.png", "mimeType": "image/png", "buffer": mark.getvalue(),
+        })
         assert not page.locator("#verify-posters").is_checked()
         page.locator("#verify-posters").check()
         confirmations = []
@@ -149,7 +159,7 @@ def main():
         page.locator("#generate-btn").click()
         page.locator("#brief-review").wait_for()
         preview = page.locator("#brief-review").inner_text()
-        for expected in ("До 3 платных вызовов OpenAI Images", "PNG/JPEG, без SVG",
+        for expected in ("До 1 Responses и 2 Images для дизайна", "PNG, JPEG и SVG",
                          "кэша", "1 платный Responses-запрос", "4:3", "9:16",
                          "customer-product.png", "TEST INDUSTRIAL TRAILER 500", "Вручную"):
             assert expected in preview, preview
@@ -159,6 +169,18 @@ def main():
         assert page.locator("#loading").is_hidden()
 
         page.locator("#generate-btn").click()
+        page.locator("#decal-enable").check()
+        assert page.locator("#confirm-generation").is_disabled()
+        canvas = page.locator("#decal-canvas")
+        canvas.wait_for()
+        page.wait_for_function("() => document.querySelector('#decal-canvas').width === 400")
+        for u,v in ((.3,.25),(.7,.3),(.72,.6),(.32,.65)):
+            box=canvas.bounding_box()
+            canvas.click(position={"x":u*box["width"],"y":v*box["height"]})
+        page.locator("#decal-preview").click()
+        page.locator(".decal-panel img").wait_for()
+        assert page.locator("#confirm-generation").is_enabled()
+        assert not posts
         page.locator("#confirm-generation").click()
         page.wait_for_function(
             "() => !document.getElementById('download-panel').hidden",
@@ -178,6 +200,19 @@ def main():
         assert page.locator("#download-all").is_enabled()
         assert page.locator("#new-variation-btn").is_visible()
         assert page.locator("#new-variation-btn").is_enabled()
+        assert page.locator("#download-svg-4x3").is_enabled()
+        assert page.locator("#download-svg-9x16").is_enabled()
+        assert page.locator("#refine-panel").is_hidden()
+        assert "Наклейка размещена" in page.locator(".result-disclaimer").inner_text()
+        assert "protection.json" in page.locator(".prompt-download-note").inner_text()
+        assert "НЕ ДЛЯ ПУБЛИКАЦИИ" in page.locator("#poster-review-status").inner_text()
+        # The old AI edits are available only on a separately imported raster.
+        page.locator("#refine-import-panel summary").click()
+        page.locator("#refine-import-file").set_input_files({
+            "name":"legacy.zip","mimeType":"application/zip","buffer":b"test",
+        })
+        page.locator("#refine-import").click()
+        page.locator("#refine-panel").wait_for()
         assert page.locator("#download-svg-4x3").evaluate("(b)=>b.parentElement.hidden")
         assert page.locator("#download-svg-9x16").evaluate("(b)=>b.parentElement.hidden")
         assert page.locator("#download-svg-4x3").is_disabled()
@@ -195,7 +230,7 @@ def main():
             assert page.locator(selector).is_hidden(), selector
 
         assert page.locator("#refine-panel").is_visible()
-        page.locator("#refine-panel summary").click()
+        assert page.locator("#refine-panel").evaluate("(p)=>p.open")
         assert "точные пропорции, дорисовка не нужна" in page.locator("#outpaint-status").inner_text()
         assert page.locator("#refine-expand").is_hidden()
         assert page.locator("#refine-expand").is_disabled()
@@ -255,7 +290,7 @@ def main():
         assert len(posts)==1
         assert not errors, errors
         browser.close()
-    print("Production AI poster UI: paid confirmation, full AI raster, honest fact review — PASS")
+    print("Protected AI posters, decal approval and legacy raster import — PASS")
 
 
 if __name__ == "__main__":

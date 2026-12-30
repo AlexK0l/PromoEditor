@@ -12,7 +12,7 @@
   const STATE={
     base:null,baseData:'',name:'promo',layers:[],selectedId:null,
     tool:'select',region:null,draft:null,drag:null,busy:false,
-    history:[],future:[],latest:null
+    history:[],future:[],latest:null,protectedBase:false
   };
 
   function status(message,error=false) {
@@ -148,7 +148,13 @@
       throw Error('Слишком большое изображение: максимум 4096 px по стороне и 9 млн пикселей.');
     return image;
   }
-  function resetWithBase(image,uri,name){
+  function resetWithBase(image,uri,name,protectedBase=false){
+    if(STATE.busy)throw Error('Дождитесь окончания редактирования.');
+    STATE.protectedBase=protectedBase;
+    $('edit-run-ai').disabled=protectedBase;
+    $('edit-run-ai').textContent=protectedBase?'Исходное фото защищено от AI-правок':'✦ Применить через OpenAI';
+    $('edit-ai-prompt').disabled=protectedBase;
+    $('edit-ai-quality').disabled=protectedBase;
     STATE.base=image;STATE.baseData=uri;STATE.name=name||'promo';
     STATE.layers=[];STATE.selectedId=null;STATE.region=null;STATE.draft=null;STATE.drag=null;
     STATE.history=[];STATE.future=[];
@@ -160,20 +166,23 @@
     refreshSelected();updateHistory();draw();
     status('Загружено '+image.naturalWidth+' × '+image.naturalHeight+' px. Исходник останется неизменным.');
   }
-  async function openBlob(blob,name){
+  async function openBlob(blob,name,protectedBase=false){
     if(!blob||!blob.size||blob.size>MAX_FILE)throw Error('Файл должен быть до 20 МБ.');
     const uri=await dataURL(blob);
     const image=await decode(uri);
-    resetWithBase(image,uri,name);
+    resetWithBase(image,uri,name,protectedBase);
   }
   async function loadCreated(fmt){
     if(!STATE.latest||!STATE.latest.images||!STATE.latest.images[fmt]){status('Сначала создайте комплект.',true);return;}
     const path=STATE.latest.images[fmt];
-    if(!/^\/files\/[a-f0-9]{32}\/poster_(4x3|9x16)\.png$/.test(path))
+    const protectedBase=STATE.latest.generation_mode==='protected';
+    const allowed=protectedBase?/^\/files\/[a-f0-9]{32}\/ai_poster_(4x3|9x16)\.png$/:
+      /^\/files\/[a-f0-9]{32}\/poster_(4x3|9x16)\.png$/;
+    if(!allowed.test(path))
       throw Error('Некорректная ссылка на результат.');
     const response=await fetch(path,{credentials:'same-origin',cache:'no-store'});
     if(!response.ok)throw Error('Не удалось загрузить созданный PNG (HTTP '+response.status+').');
-    await openBlob(await response.blob(),'promo_'+fmt);
+    await openBlob(await response.blob(),'promo_'+fmt,protectedBase);
   }
   function selected(){return STATE.layers.find(layer=>layer.id===STATE.selectedId)||null;}
   function refreshSelected(){
@@ -340,7 +349,7 @@
       return other;
     });
     const file={type:'PromoEditor-editable-v1',width:canvas.width,height:canvas.height,
-      base:STATE.baseData,name:STATE.name,layers};
+      base:STATE.baseData,name:STATE.name,layers,protectedBase:STATE.protectedBase};
     const data=JSON.stringify(file);
     if(data.length>MAX_PROJECT)throw Error('Проект превышает 30 МБ. Скачайте текущий PNG.');
     downloadBlob(new Blob([data],{type:'application/json'}),
@@ -375,7 +384,7 @@
       }
       layers.push(layer);
     }
-    resetWithBase(image,doc.base,String(doc.name||'promo').slice(0,100));
+    resetWithBase(image,doc.base,String(doc.name||'promo').slice(0,100),doc.protectedBase===true);
     STATE.layers=layers;refreshSelected();draw();
     status('Проект открыт: все добавленные текстовые и графические слои можно редактировать.');
   }
@@ -394,7 +403,7 @@
     return await new Promise(resolve=>tmp.toBlob(resolve,'image/png'));
   }
   async function runAi(){
-    if(!requireBase()||STATE.busy)return;
+    if(!requireBase()||STATE.busy||STATE.protectedBase)return;
     const instruction=$('edit-ai-prompt').value.trim();
     if(!instruction||instruction.length>2500){
       status('Опишите, что нужно изменить (до 2500 символов).',true);return;

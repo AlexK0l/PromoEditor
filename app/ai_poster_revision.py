@@ -178,6 +178,9 @@ def _safe_review(raw, approved, visual_keys=None):
 def inspect_bundle(z):
     members=z.infolist()
     names=[i.filename for i in members]
+    if "protection.json" in names:
+        raise ValueError("Это комплект с защищённым фото. Для правок откройте SVG из ZIP, "
+                         "чтобы сохранить исходные слои.")
     if (not members or len(members)>48 or len(set(names))!=len(names) or
             any(not KNOWN.fullmatch(i.filename) or i.is_dir() or i.flag_bits&1 or
                 i.file_size>MAX_MEMBER for i in members) or

@@ -172,7 +172,7 @@ def config():
             'logout_csrf_token':issue_form_token('logout') if auth_enabled() else None,
             'image_models':['gpt-image-2.5-flare','gpt-image-2.5-sunburst'],
             'max_file_mb':20,'max_files':MAX_FILES,'multi_assets':True,'asset_analysis':True,'formats':[{'id':'4x3','size':[1440,1080]},{'id':'9x16','size':[1080,1920]}],
-            'preview':True,'generation_modes':['hybrid','ai_pro','template'],'ai_concepts':3,'reference_required':False,
+            'preview':True,'generation_modes':['protected','hybrid','ai_pro','template'],'ai_concepts':3,'reference_required':False,
             'export_formats':['png','jpeg','svg'],'editable_format':'svg'}
 
 
@@ -1291,6 +1291,36 @@ async def _preview_input(request: Request):
     return brief, report
 
 
+@app.post('/api/protected-preview')
+async def protected_preview(request: Request):
+    """Render the same optional decal as the export. Never call OpenAI."""
+    from fastapi.responses import Response
+    from .protected_assets import prepare, png
+    _guard_rate(request)
+    if int(request.headers.get('content-length') or 0)>MAX_ALL:
+        raise HTTPException(413,detail='Превышен лимит загрузки.')
+    if not MAIN_AI_GENERATION_SLOT.acquire(blocking=False):
+        raise HTTPException(409,detail='Дождитесь завершения текущей сборки или просмотра.')
+    try:
+        form=await request.form()
+        photo=await _files(form,'photo',ALLOWED_IMAGES)
+        logo=await _files(form,'logo',ALLOWED_IMAGES)
+        placement=form.get('brand_placement')
+        if not photo or not logo or not placement:
+            raise ValueError('Выберите исходники и четыре угла наклейки.')
+        def render():
+            sources=prepare(photo[0][1],logo[0][1],placement,preview=True)
+            result=sources.composite()
+            result.thumbnail((1440,1080),Image.Resampling.LANCZOS)
+            return Response(png(result), media_type='image/png', headers={
+                'X-Placement-Preview':sources.audit['preview'],'Cache-Control':'no-store'})
+        return await asyncio.to_thread(render)
+    except ValueError as exc:
+        raise HTTPException(400,detail=str(exc)) from exc
+    finally:
+        MAIN_AI_GENERATION_SLOT.release()
+
+
 @app.post('/api/brief-review')
 async def preview_brief(request: Request):
     """Use the same copy and arithmetic as the Images job. No AI or job creation."""
@@ -1426,7 +1456,7 @@ async def start_ai_generation(request:Request):
     folder=None
     try:
         form=await request.form()
-        if str(form.get('generation_mode','')) not in ('hybrid','refine_posters'):
+        if str(form.get('generation_mode','')) not in ('hybrid','protected','refine_posters'):
             raise HTTPException(
                 400,detail='Фоновый запуск предусмотрен для AI-генерации или доработки ZIP.')
         if not os.getenv('OPENAI_API_KEY'):
@@ -1482,7 +1512,7 @@ async def generate(request:Request):
     if int(request.headers.get('content-length') or 0)>MAX_ALL:
         raise HTTPException(413,detail='Превышен общий лимит загрузки 68 МБ')
     form=await request.form()
-    if str(form.get('generation_mode','template'))=='hybrid':
+    if str(form.get('generation_mode','template')) in ('hybrid','protected'):
         if not MAIN_AI_GENERATION_SLOT.acquire(blocking=False):
             raise HTTPException(409,detail=(
                 'На VPS уже выполняется одна AI-генерация. Дождитесь её '
@@ -1507,12 +1537,22 @@ async def _generate_from_form(form, progress=None, on_ready=None):
     use_openai=str(form.get('use_openai','false')).lower()=='true'
     use_demo=str(form.get('use_demo','false')).lower()=='true'
     mode=str(form.get('generation_mode','template'))
-    variation_id=_poster_variation(form) if mode=='hybrid' else ''
+    variation_id=_poster_variation(form) if mode in ('hybrid','protected') else ''
     # Style examples are optional for every mode, including reference_pro.
     # Without an uploaded example, the model creates its own campaign.
-    if mode not in ('ai_pro','template','hybrid'):
+    if mode not in ('ai_pro','template','hybrid','protected'):
         raise HTTPException(400,detail='Неподдерживаемый режим создания.')
-    if mode=='hybrid':
+    if mode=='protected':
+        # The browser submits the normalized brief it actually displayed.
+        # Reject payloads that would otherwise be silently truncated here.
+        submitted=json.loads(raw)
+        for key in ('model','category','brand','slogan','price','currency','benefits',
+                    'specs','dimensions','hero_claims','proof_points','phones'):
+            if key in submitted and submitted[key]!=brief[key]:
+                raise HTTPException(400,detail='Проверьте длину и формат данных в задании.')
+    if mode=='protected' and (not use_openai or form.get('reviewed_assets') != 'true'):
+        raise HTTPException(400,detail='Для защищённого режима включите OpenAI и подтвердите материалы.')
+    if mode in ('hybrid','protected'):
         from .openai_service import IMAGE_MODELS, IMAGE_QUALITIES
         if (str(form.get('model','gpt-image-2.5-flare')) not in IMAGE_MODELS
                 or str(form.get('quality','medium')) not in IMAGE_QUALITIES):
@@ -1560,10 +1600,11 @@ async def _generate_from_form(form, progress=None, on_ready=None):
     background_raw=chosen_bytes(report,records,'background')
     references=chosen_bytes(report,records,'references')
     reference_example_raw=chosen_bytes(report,records,'reference_example')
+    if mode=='protected' and not hero_raw:
+        raise HTTPException(400,detail='Выберите исходное фото товара.')
     if mode=='hybrid':
-        # Compatibility value for the primary checkbox. The main button must
-        # use the SAME full Images poster engine as /api/ai-posters, never the
-        # geometry-overlay hybrid renderer or its fallback rectangle layout.
+        # Legacy API clients may explicitly request the original raster engine.
+        # The protected web workflow never uses the rebranding endpoint.
         if not hero_raw:
             raise HTTPException(400,detail='Для полной AI-генерации выберите оригинальное фото товара.')
         if not use_openai:
@@ -1597,17 +1638,12 @@ async def _generate_from_form(form, progress=None, on_ready=None):
     drawing_id=report['selected_assets']['drawing']
     drawing_source_pdf=None
     if drawing_raw and drawing_id and records[drawing_id]['name'].lower().endswith('.pdf'):
-        if mode=='hybrid':
+        if mode in ('hybrid','protected'):
             drawing_source_pdf=drawing_raw
         try:drawing_raw=await asyncio.to_thread(pdf_first_page_png,drawing_raw)
         except ValueError as exc:raise HTTPException(400,detail=str(exc))
     try:
-        if mode=='hybrid':
-            # Primary AI mode: ALL visible artistic design is authored by
-            # OpenAI Images, including lettering, complex photo composition,
-            # engineering illustration, benefits and CTA. NEVER route the
-            # main button to the fixed ai_reference_render/AI-zones SVG
-            # compositor: customers rejected its rigid 'algorithmic stub'.
+        if mode in ('hybrid','protected'):
             selected_id=report['selected_assets']['primary_photo']
             selected_source={
                 'id':selected_id,
@@ -1628,6 +1664,21 @@ async def _generate_from_form(form, progress=None, on_ready=None):
             style_board=combine_style_references(
                 customer_style_files[0] if customer_style_files else None,
                 customer_style_files[1:])
+            if mode=='protected':
+                from .protected_poster import generate as generate_protected
+                originals = {}
+                for key in ('primary_photo','logo','drawing','secondary_photo'):
+                    item = records.get(report['selected_assets'].get(key))
+                    if item and item['preference'] != 'exclude':
+                        originals[key + Path(item['name']).suffix.lower()] = item['raw']
+                _clean_jobs()
+                return await asyncio.to_thread(
+                    generate_protected, STORAGE, brief, hero_raw, logo_raw, drawing_raw,
+                    style_board, report, originals,
+                    model=str(form.get('model','gpt-image-2.5-flare')),
+                    quality=str(form.get('quality','medium')), variation=variation_id,
+                    placement=form.get('brand_placement',''), progress=progress, on_ready=on_ready,
+                    verify=str(form.get('verify_posters','false')).lower()=='true')
             del groups,records,report,background_raw,references
             import gc
             gc.collect()

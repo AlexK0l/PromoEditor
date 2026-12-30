@@ -53,7 +53,7 @@ def _check(concept: dict, brief: dict) -> dict:
     return concept
 
 
-def _pick_sales_concept(concepts: list[dict], brief: dict) -> dict:
+def _pick_sales_concept(concepts: list[dict], brief: dict, assess_layout=None) -> dict:
     """Choose largest useful product stage, not a tiny tech-spec layout."""
     valid = [_check(concept, brief) for concept in concepts]
     if not valid:
@@ -63,7 +63,9 @@ def _pick_sales_concept(concepts: list[dict], brief: dict) -> dict:
         wide = item["layouts"]["4x3"]["hero"]
         tall = item["layouts"]["9x16"]["hero"]
         # An expressive product shot is crucial; preserve the portrait view.
-        return (wide["w"] * wide["h"] * 2 + tall["w"] * tall["h"])
+        area = wide["w"] * wide["h"] * 2 + tall["w"] * tall["h"]
+        # Prefer an unmodified AI layout that actually fits the whole brief.
+        return area - (assess_layout(item) * 3_000_000 if assess_layout else 0)
 
     chosen = dict(max(valid, key=score))
     # The AI-selected concept and its own creative language remain intact.
@@ -92,7 +94,7 @@ def _prune_expired(root: Path, ttl: int) -> None:
             pass
 
 
-def art_directed_layout(brief: dict, hero: bytes, reference: bytes | None = None) -> dict:
+def art_directed_layout(brief: dict, hero: bytes, reference: bytes | None = None, *, before_request=None, assess_layout=None) -> dict:
     """Return a single OpenAI-designed layout for both dimensions.
 
     At most one paid Responses call for an identical plan within TTL. No
@@ -111,11 +113,13 @@ def art_directed_layout(brief: dict, hero: bytes, reference: bytes | None = None
                     return _check(json.loads(path.read_text(encoding="utf-8")), brief)
             except (ValueError, OSError, KeyError, TypeError, json.JSONDecodeError):
                 pass
+        if before_request:
+            before_request()
         proposals = generate_concepts(
             brief, hero=hero, reference=reference,
             style="bold", goal="sales", cinematic_hybrid=True,
         )
-        chosen = _pick_sales_concept(proposals, brief)
+        chosen = _pick_sales_concept(proposals, brief, assess_layout)
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         temporary = folder / f".plan-{secrets.token_hex(8)}.tmp"
         try:

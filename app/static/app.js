@@ -254,7 +254,7 @@
   }
   function updateAi(){
     $('ai-description').textContent=apiReady?
-      'OpenAI Images создаёт два цельных рекламных постера. Проверяйте текст, цифры и логотип.':
+      'OpenAI Images создаёт фон для каждого формата.':
       'OpenAI недоступен. Бесплатная сборка по явному выбору.';
     $('use-openai').disabled=!apiReady;
     $('use-openai').closest('.ai-choice').classList.toggle('is-disabled',!apiReady);
@@ -263,7 +263,7 @@
       $(id).closest('label').classList.toggle('is-disabled',!apiReady);
     }
     $('hybrid-mode-hint').textContent=apiReady?
-      'OpenAI Images самостоятельно оформляет ДВА цельных рекламных плаката: композиция, фото, типографика, ТТХ, габариты, цена и контакты. Оригинал чертежа сохраняется отдельно. Без программных плашек. До 3 платных Images. Подтверждённое фото закреплено. PNG/JPEG, без обрезки. Все цифры перепроверить.':
+      'ИИ создаёт оформление и подбирает композицию. Программа накладывает исходное фото, логотип и точные данные. PNG, JPEG и SVG.':
       'Недоступно: на сервере не подключён OpenAI. Выберите бесплатный вариант.';
     refreshGenerationMode();
   }
@@ -279,8 +279,6 @@
   function refreshGenerationMode(){
     const ai=isAiPro();
     const hybrid=isHybrid();
-    // Reference PRO is a full OpenAI art brief, NOT a deterministic
-    // reference renderer. Technical correctness of AI raster is not proven.
     if(hybrid)$('use-openai').checked=true;
     $('use-openai').disabled=hybrid || !apiReady;
     $('use-openai').closest('.ai-choice').classList.toggle('is-disabled',!apiReady);
@@ -298,7 +296,7 @@
       ?(ai
         ?'Экспериментальные AI-концепции: параметры и стоимость указаны в разделе «Дополнительно».'
         :hybrid
-          ?'ИИ рисует оба плаката с текстом. До 3 платных Images: маркировка и два формата. PNG/JPEG.'
+          ?'ИИ создаёт оформление. Фото и логотип берём из ваших файлов. Место для наклейки на борту можно выбрать при проверке.'
           :paidInTemplate
             ?'AI генерирует два фона по обычному шаблону — 2 платных запроса, без AI-арт-директора.'
             :'Без AI: бесплатная сборка по локальному шаблону.')
@@ -323,8 +321,8 @@
             'На сервере нет OPENAI_API_KEY. Доступен быстрый шаблон.');
       }else if(hybrid){
         setStatus('Два плаката с ИИ · 4:3 и 9:16',
-          checked('verify-posters')?'До 3 платных вызовов OpenAI Images и 1 платный Responses-запрос для сверки.':
-            'До 3 платных вызовов OpenAI Images. Запуск только после подтверждения.');
+          checked('verify-posters')?'До 2 запросов Images и 2 Responses с учётом сверки.':
+            'До 2 запросов Images и 1 Responses. Оплата после подтверждения.');
       }else{
         setStatus(checked('use-openai')?'Шаблон с AI-фоном':'Без AI · бесплатно',
           checked('use-openai')?'Два платных запроса. Сохраним ваши фотографии и данные.':
@@ -595,12 +593,14 @@
       $('generated-previews').hidden=false;
       $('download-panel').hidden=false;
       const rasterOnly=Boolean(latest.raster_only);
-      if($('new-variation-btn'))$('new-variation-btn').hidden=!rasterOnly||Boolean(latest.refinement);
+      const protectedMode=latest.generation_mode==='protected';
+      const hasReview=rasterOnly||protectedMode;
+      if($('new-variation-btn'))$('new-variation-btn').hidden=!hasReview||Boolean(latest.refinement);
       if($('poster-review-status')){
         const review=latest.poster_review;
-        $('poster-review-status').hidden=!rasterOnly;
-        if(!rasterOnly&&$('poster-review-details'))$('poster-review-details').hidden=true;
-        if(rasterOnly){
+        $('poster-review-status').hidden=!hasReview;
+        if(!hasReview&&$('poster-review-details'))$('poster-review-details').hidden=true;
+        if(hasReview){
           const messages={issues_found:'НЕ ДЛЯ ПУБЛИКАЦИИ: AI-сверка выявила расхождения или непроверенные данные: '+(review?.issues_count??'—')+'.',no_issues_detected:'AI-сверка не выявила расхождений в проверенных полях. Это не гарантия точности.',unavailable:'AI-сверка недоступна; изображения сохранены, требуется ручная сверка.',not_requested:'AI-сверка не запускалась; требуется ручная сверка.'};
           $('poster-review-status').textContent=(latest.review_pending?
             'Плакаты уже доступны. AI-сверка выполняется отдельно; в скачанном сейчас ZIP она отмечена как незавершённая. После окончания скачайте обновлённый ZIP.':
@@ -632,7 +632,7 @@
           }
         }
       }
-      $('download-title').textContent=rasterOnly?
+      $('download-title').textContent=protectedMode?'Готовы два плаката с исходным фото':rasterOnly?
         (latest.review_pending?'Плакаты доступны — сверка продолжается':'AI-черновики для проверки'):'Файлы готовы к скачиванию';
       for(const id of ['download-all','download-4x3','download-9x16','download-jpeg-4x3','download-jpeg-9x16'])
         $(id).disabled=false;
@@ -644,17 +644,24 @@
       $('individual-downloads').querySelector('summary').textContent=rasterOnly
         ?'Скачать отдельные PNG или JPEG'
         :'Скачать отдельные PNG, JPEG или SVG';
-      document.querySelector('.prompt-download-note').textContent=rasterOnly
+      document.querySelector('.prompt-download-note').textContent=protectedMode
+        ?'В ZIP оба плаката в PNG, JPEG и редактируемом SVG, исходники, проверенные данные и отчёт о слоях protection.json.'
+        :rasterOnly
         ?'ZIP содержит PNG/JPEG без обрезки, исходные AI-растры без полей, approved_copy.json, export_geometry.json, poster_review.json, оригинал чертежа при наличии и исходные фото. Текст растра не редактируется, SVG нет.'
         :(showTechnical
           ?'ZIP содержит оба плаката С ОРИГИНАЛЬНЫМ ЧЕРТЕЖОМ и ключевыми ТТХ, а также дополнительный редактируемый лист со всеми характеристиками.'
           :'ZIP содержит оба AI-дизайна, точные редактируемые SVG, стилевые параметры и исходные материалы.');
-      document.querySelector('.result-disclaimer').textContent=rasterOnly
+      document.querySelector('.result-disclaimer').textContent=protectedMode
+        ?'Проверена целостность исходных слоёв в обоих SVG. '+
+          (latest.protection?.placement?'Наклейка размещена в подтверждённой области. ':'Маркировка на фото сохранена. ')+
+          (latest.protection?.adjusted_layouts?.length?'Размещение адаптировано под объём текста. ':'')+
+          'Проверьте фон, контуры и читаемость обоих плакатов перед публикацией.'
+        :rasterOnly
         ?'AI создал весь художественный дизайн и текст. Габариты — текстом, оригинал чертежа сохранён отдельно. ОБЯЗАТЕЛЬНО сверьте растр с approved_copy.json и оригиналами. Не публикуйте без ручного утверждения.'
         :'Текст и числа вставлены точно из вашей формы; AI лишь подбирал шрифт, цвет и масштаб. Проверьте читаемость, фотографию и логотип. SVG можно исправить в CorelDRAW.';
       setStatus(rasterOnly?'Требуется проверка':'Готово',rasterOnly
         ?('Сохранены два AI-черновика 4:3 и 9:16 без обрезки; ребрендирован только прицеп на фото «'+(latest.selected_photo?.name||'выбранное главное')+'». Проверьте все факты.')
-        :(isHybrid()?'AI-макет с точным текстом и AI-типографикой':isAiPro()?'Выбранный AI-дизайн':'Шаблон')+': PNG, JPEG, CorelDRAW SVG и ZIP готовы.','done');
+        :(protectedMode?'Оформление ИИ с исходным фото':isAiPro()?'Выбранный AI-дизайн':'Шаблон')+': PNG, JPEG, CorelDRAW SVG и ZIP готовы.','done');
       presentRefinement();
       $('download-panel').scrollIntoView({behavior:'smooth',block:'start'});
   }
@@ -914,7 +921,7 @@
     if(!accepted)return null;
     ensureCurrent();
     if(selected!==window.PromoAssets.getReport())throw new Error('Выбор файлов изменился. Проверьте задание.');
-    return {brief,prompt,selected};
+    return {brief,prompt,selected,placement:briefReview.placement()};
   }
 
   async function generate(newVariation=false){
@@ -980,7 +987,7 @@
     setStatus('Подготавливаем материалы','Проверяем фотографии и создаём оба макета.','working');
     const loadingMessage=$('loading').querySelector('small');
     loadingMessage.textContent=paidRendering
-      ?'OpenAI рисует оба готовых рекламных плаката с текстом. Оригиналы, PNG/JPEG и данные для сверки сохранятся в ZIP.'
+      ?'Готовим оформление. Фото, логотип и текст добавим отдельными слоями в оба формата.'
       :'Формируем два SVG-исходника, PNG и JPEG. Не закрывайте вкладку.';
     const elapsed=$('generate-elapsed');
     const started=Date.now();
@@ -1004,7 +1011,7 @@
     },90000);
     try {
       setStatus(paidRendering?'Создаём AI-постеры':'Создаём оба макета',
-        isHybrid()?'OpenAI полностью создаёт художественную композицию и типографику 4:3 и 9:16. Это платные растровые изображения, проверьте значения.':
+        isHybrid()?'OpenAI подбирает композицию и создаёт оформление 4:3 и 9:16. Исходные файлы сохранятся в ZIP.':
           paidRendering?'Создаём макеты с OpenAI. Это платные вызовы.':
           'Горизонтальный 4:3 и вертикальный 9:16, включая редактируемые SVG.','working');
       const {brief,prompt}=approved;
@@ -1016,7 +1023,8 @@
       else fileIds.forEach(id=>appendFiles(form,id));
       form.append('use_openai',String(isHybrid()||checked('use-openai')));
       form.append('use_demo',String(checked('use-demo')));
-      form.append('generation_mode',isAiPro()?'ai_pro':isHybrid()?'hybrid':'template');
+      form.append('generation_mode',isAiPro()?'ai_pro':isHybrid()?'protected':'template');
+      if(isHybrid()&&approved.placement)form.append('brand_placement',JSON.stringify(approved.placement));
       if(isHybrid()&&posterVariation)form.append('poster_variation',posterVariation);
       if(isHybrid()&&checked('verify-posters'))form.append('verify_posters','true');
       if(isAiPro()){
@@ -1025,7 +1033,7 @@
       }
       form.append('model',get('image-model'));
       form.append('quality',get('image-quality'));
-      // A paid 3-Images workflow must NEVER depend on a single
+      // A paid design workflow must NEVER depend on a single
       // long HTTP request. The server accepts one private task immediately,
       // and this page polls its status without repeating any paid API call.
       const endpoint=isHybrid()?'/api/generate/start':'/api/generate';
@@ -1142,6 +1150,9 @@
       const {brief}=await response.json();
       if(!brief?.model)throw new Error('Утверждённый эталон недоступен.');
       if(before!==JSON.stringify(formBrief()))throw new Error('Данные изменились во время загрузки примера. Введённые значения сохранены.');
+      // Keep visual preferences for the example independent of the legacy
+      // raster engine's instructions about redrawing photography and type.
+      brief.design_notes='Промышленная реклама, светлый фон, динамичные красные акценты. Согласовать свет и перспективу с фотографией. Выделить технику и расчёт выгоды.';
       fillBrief(brief);
       briefReview.reset(briefReview.preset,brief);
       invalidateAiConcepts();
@@ -1213,7 +1224,7 @@
     try {
       const {response,state:config}=await readTaskStatus('/api/config');
       if(!response.ok||!config)throw new Error('API недоступен');
-      apiReady=Boolean(config.openai_ready);
+      apiReady=Boolean(config.openai_ready)&&(!config.generation_modes||config.generation_modes.includes('protected'));
       window.PromoAssets?.setAiReady(apiReady);
       $('logout-form').hidden=!config.auth_enabled;
       $('logout-csrf').value=config.logout_csrf_token||'';

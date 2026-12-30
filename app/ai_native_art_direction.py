@@ -38,7 +38,7 @@ def approved_full_copy(brief: dict) -> dict:
         "technical_specifications":facts("specs"),
         "engineering_dimensions":facts("dimensions"),
         "selling_claims":texts("hero_claims",8),
-        "customer_benefits":texts("benefits",10),
+        "customer_benefits":texts("benefits",12),
         "approved_proofs":texts("proof_points",8),
         "price":(
             (_format_money(price)+" "+currency

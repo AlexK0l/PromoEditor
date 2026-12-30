@@ -132,7 +132,7 @@
         return [id,'Сократите текст до '+max+' символов.'];
     }
     for(const [id,max,limit] of [['phones',2,48],['specs',12],['dimensions',8],
-      ['claims',4,120],['benefits',hybrid?10:12,160],['proof-points',4,160]]){
+      ['claims',4,120],['benefits',12,160],['proof-points',4,160]]){
       const lines=values(id);
       if(lines.length>max)return [id,'В поле «'+$(id).labels[0].firstElementChild.firstChild.textContent.trim()+
         '» максимум '+max+' строк. Сейчас '+lines.length+'.'];
@@ -229,6 +229,138 @@
     row.append(valueNode,badge);
     block.append(row);
   }
+  let approvedPlacement=null,lastDecal=null;
+  function placementEditor(block,photo,logo){
+    const confirm=$('confirm-generation');
+    const panel=el('div','decal-panel');
+    const enabled=el('input');
+    enabled.type='checkbox';
+    enabled.id='decal-enable';
+    const title=el('label','decal-choice');
+    title.append(enabled,el('strong','','Добавить логотип на борт в обоих форматах'));
+    panel.append(title,el('p','review-note','Без наклейки логотип будет только в шапке, исходные надписи на фото сохранятся. Если в файле логотипа есть фон, он попадёт на наклейку.'));
+    const controls=el('div','decal-controls');
+    const canvas=el('canvas');
+    canvas.id='decal-canvas';
+    canvas.setAttribute('aria-label','Разметка области наклейки на выбранном фото');
+    const status=el('p','review-note');
+    status.setAttribute('role','status');
+    const cover=el('input'),color=el('input'),label=el('label','decal-choice');
+    cover.type='checkbox';
+    color.type='color';
+    color.value='#ffffff';
+    color.setAttribute('aria-label','Цвет подложки');
+    label.append(cover,el('span','','Закрыть прежнюю надпись сплошным цветом только внутри рамки'),color);
+    const preview=el('img');
+    preview.alt='Наклейка на исходном фото, одинаковая для обоих форматов';
+    const check=button('Проверить наклейку бесплатно',async()=>{
+      if(points.length!==4||busy)return;
+      const ticket=++version;
+      busy=true;
+      refresh();
+      const request={points,cover:cover.checked?color.value:null};
+      const data=new FormData();
+      data.append('photo',photo);
+      data.append('logo',logo);
+      data.append('brand_placement',JSON.stringify(request));
+      try{
+        const response=await fetch('/api/protected-preview',{method:'POST',body:data});
+        if(!response.ok)throw new Error((await response.json()).detail||'Не удалось проверить область.');
+        const previewId=response.headers.get('X-Placement-Preview');
+        if(!previewId)throw new Error('Сервер не подтвердил предпросмотр.');
+        const blob=await response.blob();
+        if(ticket!==version||!dialog.open||!panel.isConnected)return;
+        const url=URL.createObjectURL(blob);
+        reviewURLs.push(url);
+        preview.src=url;
+        await preview.decode();
+        if(ticket!==version||!dialog.open||!panel.isConnected)return;
+        approvedPlacement={...request,preview:previewId};
+        lastDecal={photo,logo,points:points.slice(),cover:request.cover};
+        busy=false;
+        refresh();
+        preview.scrollIntoView({block:'center'});
+      }catch(error){
+        if(ticket!==version||!panel.isConnected)return;
+        busy=false;
+        refresh();
+        status.textContent=error.message;
+      }
+    });
+    check.id='decal-preview';
+    const undo=button('Отменить точку',()=>{points.pop();invalidate();});
+    const reset=button('Заново',()=>{points=[];invalidate();});
+    const toolbar=el('div','decal-toolbar');
+    toolbar.append(undo,reset,check);
+    controls.append(el('p','review-note','Отметьте четыре угла по часовой стрелке, начиная с левого верхнего. Выбирайте ровную панель без рёбер, петель и колёс. Затем проверьте наклейку.'),canvas,label,toolbar,status,preview);
+    panel.append(controls);
+    block.append(panel);
+    let version=0,points=[],busy=false;
+    const source=image(photo,reviewURLs);
+    function draw(){
+      if(!source.naturalWidth)return;
+      canvas.width=Math.min(1600,source.naturalWidth);
+      canvas.height=Math.round(source.naturalHeight*canvas.width/source.naturalWidth);
+      const ctx=canvas.getContext('2d');
+      ctx.drawImage(source,0,0,canvas.width,canvas.height);
+      const size=canvas.width/150;
+      ctx.lineWidth=size*.7;
+      ctx.strokeStyle='#095ec0';
+      ctx.fillStyle='rgba(12,104,219,.26)';
+      ctx.beginPath();
+      for(const [x,y] of points)ctx.lineTo(x*canvas.width,y*canvas.height);
+      if(points.length===4){ctx.closePath();ctx.fill();}
+      ctx.stroke();
+      for(const [x,y] of points){
+        ctx.fillStyle='white';
+        ctx.beginPath();
+        ctx.arc(x*canvas.width,y*canvas.height,size,0,Math.PI*2);
+        ctx.fill();ctx.stroke();
+      }
+    }
+    function refresh(){
+      controls.hidden=!enabled.checked;
+      confirm.disabled=enabled.checked&&!approvedPlacement;
+      undo.disabled=reset.disabled=busy||!points.length;
+      color.disabled=busy||!cover.checked;
+      cover.disabled=busy;
+      check.disabled=busy||points.length!==4||!!approvedPlacement;
+      preview.hidden=!approvedPlacement;
+      status.textContent=busy?'Готовим бесплатный просмотр…':approvedPlacement?
+        'Проверьте результат ниже. При запуске наклейка попадёт на оба плаката.':
+        points.length===4?'Нажмите «Проверить наклейку бесплатно».':'Выбрано углов — '+points.length+' из 4';
+      draw();
+    }
+    function invalidate(){
+      version++;
+      approvedPlacement=null;
+      lastDecal=null;
+      busy=false;
+      refresh();
+    }
+    canvas.addEventListener('click',event=>{
+      if(!source.naturalWidth||busy||points.length===4)return;
+      const rect=canvas.getBoundingClientRect();
+      points.push([(event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height]);
+      invalidate();
+    });
+    enabled.onchange=cover.onchange=color.onchange=invalidate;
+    source.onload=draw;
+    if(lastDecal?.photo===photo&&lastDecal.logo===logo){
+      enabled.checked=true;
+      points=lastDecal.points.slice();
+      cover.checked=!!lastDecal.cover;
+      if(cover.checked)color.value=lastDecal.cover;
+    }else lastDecal=null;
+    refresh();
+    dialog.addEventListener('close',()=>{
+      version++;
+      if(dialog.returnValue==='generate'){
+        if(!approvedPlacement)panel.remove();
+        else panel.replaceChildren(el('strong','','Одобренная наклейка на борту'),preview);
+      }
+    },{once:true});
+  }
   function materials(hybrid,report,demo){
     const block=section('Фото и материалы',report?'asset-files-details':'hero');
     const selected=report?.selected_assets||{};
@@ -236,7 +368,7 @@
     const cards=el('div','review-gallery');
     const roles=[
       [selected.primary_photo,'Главный ракурс',hybrid?'Один ракурс для обоих плакатов':'Основное фото товара'],
-      [selected.logo,'Логотип',hybrid?'Образец для замены маркировки':'Файл для размещения в макете']
+      [selected.logo,'Логотип',hybrid?'Оригинал в шапке и по желанию на борту':'Файл для размещения в макете']
     ];
     if(!hybrid&&selected.secondary_photo)roles.push([selected.secondary_photo,'Второй ракурс','Для шаблона']);
     for(const [id,label,description] of roles){
@@ -251,14 +383,20 @@
       cards.append(card);
     }
     block.append(cards);
+    const photo=rows.find(item=>item.id===selected.primary_photo)?.file;
+    const logo=rows.find(item=>item.id===selected.logo)?.file;
+    if(hybrid&&photo&&logo)placementEditor(block,photo,logo);
+    else if(hybrid)block.append(el('p','review-note','Без файла логотипа сохраняется исходная маркировка фотографии.'));
     const files=report?.project_assets||[];
+    if(hybrid&&files.find(item=>item.id===selected.primary_photo)?.alpha===false)
+      block.append(el('p','review-note','Фон исходного снимка останется на плакате. Для размещения в новой сцене лучше загрузить PNG с прозрачным фоном.'));
     const references=['reference_example','reference'].flatMap(kind=>files
       .filter(item=>item.kind===kind&&item.preference!=='exclude').map(item=>item.id)).slice(0,2);
     for(const file of files){
       if(roles.some(([id])=>id===file.id))continue;
       let role='Не используется в оформлении';
       if(file.preference==='exclude')role='Исключён';
-      else if(file.id===selected.drawing)role=hybrid?'Ориентир для геометрии. Размеры текстом, оригинал в ZIP':'Чертёж для технического листа';
+      else if(file.id===selected.drawing)role=hybrid?'Габариты из формы, оригинал чертежа в ZIP':'Чертёж для технического листа';
       else if(file.kind==='document')role='Документ · только перенесённые в форму данные';
       else if(hybrid&&references.includes(file.id))role='Образец стиля, без заимствования цифр';
       else if(!hybrid&&file.selected)role='Дополнительный материал шаблона';
@@ -281,7 +419,7 @@
     const design=section('Оформление','creative-notes');
     const style=hybrid&&brief.style!=='reference_pro'?'Обычное оформление ИИ':$('style').selectedOptions[0].textContent;
     line(design,'Стиль',style,source('style'));
-    if(!hybrid)line(design,'Акцент',brief.accent,source('accent'));
+    line(design,'Акцент',brief.accent,source('accent'));
     if(brief.design_notes)line(design,hybrid?'Пожелания для ИИ':'Пожелания в описании проекта',brief.design_notes,source('design-notes'));
     if(brief.design_actions)line(design,$('design-actions').closest('label').hidden?
       'Инструкции для фона · в этом режиме не применяются':'Инструкции для фона',brief.design_actions,source('design-actions'));
@@ -313,6 +451,8 @@
 
   function review({brief,copy,report,hybrid,paid,verify,variation,demo}){
     body.replaceChildren();
+    approvedPlacement=null;
+    $('confirm-generation').disabled=false;
     clearURLs(reviewURLs);
     const formats=el('div','review-formats');
     for(const [ratio,title] of [['4:3','Горизонтальный'],['9:16','Вертикальный']]){
@@ -322,9 +462,9 @@
     }
     body.append(formats);
     const description=el('div','review-about');
-    description.append(el('strong','',hybrid?'OpenAI · PNG/JPEG, без SVG':paid?'Шаблон с ИИ-фоном':'Бесплатный шаблон · SVG, PNG и JPEG'),
+    description.append(el('strong','',hybrid?'OpenAI · исходное фото и логотип · PNG, JPEG и SVG':paid?'Шаблон с ИИ-фоном':'Бесплатный шаблон · SVG, PNG и JPEG'),
       el('p','',hybrid?
-        'ИИ нарисует два плаката целиком, включая надписи и маркировку. Просим сохранить форму кузова, оси, колёса и логотип. Возможны ошибки, сверьте оба результата с оригиналом.':
+        'ИИ увидит уменьшенное фото и примеры стиля для выбора композиции. Генератор изображений получит только описание оформления. Программа добавит исходное фото, логотип, текст и расчёты отдельными слоями. Проверьте фон и результат перед публикацией.':
         'Программа разместит фото и текст по шаблону. В каждом формате поместится часть данных. Проверьте также технический лист.'));
     if(hybrid)description.append(el('p','',variation?
       'Новый вариант запустит новые платные запросы.':'При повторе того же задания возможна экономия за счёт кэша.'));
@@ -345,9 +485,9 @@
       }));
     }
     const cost=$('review-cost');
-    cost.replaceChildren(el('strong','',hybrid?'До 3 платных вызовов OpenAI Images':
+    cost.replaceChildren(el('strong','',hybrid?'До 1 Responses и 2 Images для дизайна':
       paid?'2 платных запроса для фонов':'Бесплатно · 0 платных запросов'),
-      el('small','',hybrid?'Маркировка и два формата.'+(verify?' Ещё 1 платный Responses-запрос для сверки.':' AI-сверка выключена.'):
+      el('small','',hybrid?'Сборка и просмотр наклейки бесплатны.'+(verify?' Ещё 1 платный Responses-запрос для сверки плакатов и исходников.':' AI-сверка выключена.'):
         paid?'Два фона для шаблонов.':'Без отправки данных в OpenAI.'));
     $('confirm-generation').textContent=paid?
       (variation?'Создать новый вариант платно':'Создать 2 плаката платно'):'Создать 2 плаката бесплатно';
@@ -384,5 +524,5 @@
   }
   reset();
   window.PromoBrief={reset,track,sources,ai,preset,hasEdits,extracted,documentSource,
-    validate,review,jump,snapshot,showSnapshot};
+    validate,review,jump,snapshot,showSnapshot,placement:()=>approvedPlacement};
 })();

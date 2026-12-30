@@ -75,3 +75,13 @@
     transition:none!important
   }
 }
+.decal-panel{margin:16px 0;padding:14px;border:1px solid #8794a955;border-radius:12px}
+.decal-choice,.decal-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.decal-choice span,.decal-choice strong{flex:1;min-width:120px}
+.decal-choice input[type=checkbox]{width:19px;height:19px;flex:none;margin:0}
+.decal-choice input[type=color]{max-width:54px;padding:3px}
+.decal-panel canvas,.decal-panel img{display:block;width:100%;height:auto;background:#e8eef5;border-radius:8px;margin:12px 0}
+.decal-panel canvas{cursor:crosshair;touch-action:manipulation}
+.decal-toolbar{margin-top:12px}
+.decal-toolbar button{min-height:36px}
+.decal-panel [hidden]{display:none!important}
