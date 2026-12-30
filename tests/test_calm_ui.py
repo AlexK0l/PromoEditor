@@ -53,7 +53,9 @@ def test_essential_first_view_is_one_form_one_switch_one_button():
         assert not parser.parents[ident], (ident, parser.parents[ident])
     assert "Создать рекламный макет" in html
     assert "Оформить с помощью OpenAI" in html
-    assert "Создать промо" in html
+    assert "Проверить задание" in html
+    assert 'id="brief-review"' in html
+    assert 'id="confirm-generation"' in html
     assert "3 платных вызова Images" in html
     assert "pro-workspace" in parser.closed_by_default
     assert "generated-previews" in parser.parents
@@ -103,11 +105,13 @@ def test_technical_specs_visible_but_optional_expert_controls_remain_collapsed()
 
 def test_one_click_free_asset_selection_precedes_any_potentially_paid_generation():
     script = (ROOT / "app.js").read_text(encoding="utf-8")
-    begin = script.index("  async function generate(")
+    begin = script.index("  async function prepareGeneration(")
     body = script[begin:script.index("  async function inspect(){", begin)]
     assert "window.PromoAssets.analyze(formBrief(),{freeOnly:true})" in body
     assert "window.PromoAssets.isReady()" in body
-    assert body.index("window.PromoAssets.analyze(") < body.index("fetch(endpoint,")
+    assert body.index("window.PromoAssets.analyze(") < body.index("await briefReview.review(")
+    assert body.index("await prepareGeneration(") < body.index("fetch(endpoint,")
+    assert "form.append('reviewed_assets','true')" in body
     assert "isHybrid()?'/api/generate/start':'/api/generate'" in body
     assert "pollAiGeneration(result.task_id)" in body
     assert "isHybrid()" in body
@@ -153,9 +157,14 @@ def test_paid_progress_is_explicit_and_cancelling_confirmation_sends_nothing():
     html, parser = parse_page()
     js = (ROOT / "app.js").read_text(encoding="utf-8")
     assert "generate-elapsed" in parser.parents
-    assert "if(isHybrid()&&!window.confirm(" in js
+    assert "if(!accepted)return null;" in js
+    generate = js.split("async function generate(newVariation=false)",1)[1]
+    assert generate.index("if(!approved)return;") < generate.index("posterVariation=")
+    assert generate.index("if(!approved)return;") < generate.index("fetch(endpoint,")
+    assert "await briefReview.review(" in js
     assert "До 3 платных вызовов OpenAI Images" in js
-    assert "сразу генерируются в точных пропорциях 4:3 и 9:16" in js
+    review = (ROOT / "brief-review.js").read_text(encoding="utf-8")
+    assert "4:3" in review and "9:16" in review
     assert "до 2 платных Images-запросов для дорисовки полей" not in js
     assert 'id="expand-posters"' not in html
     assert "form.append('expand_posters'" not in js
@@ -193,8 +202,10 @@ def test_production_screen_hides_all_retired_demo_and_experimental_controls():
 def test_native_poster_confirmation_and_explicit_new_variant():
     html, _ = parse_page()
     js = (ROOT / "app.js").read_text(encoding="utf-8")
-    confirm = js.split("if(isHybrid()&&!window.confirm(",1)[1].split("))return;",1)[0]
-    assert "PNG/JPEG, НЕ SVG" in confirm
+    confirm = (ROOT / "brief-review.js").read_text(encoding="utf-8")
+    assert "PNG/JPEG, без SVG" in confirm
+    assert "Создать 2 плаката платно" in confirm
+    assert "1 платный Responses-запрос" in confirm
     assert "Алгоритм вставит" not in confirm
     assert "2 платных текстово-визуальных" not in confirm
     assert 'id="new-variation-btn"' in html

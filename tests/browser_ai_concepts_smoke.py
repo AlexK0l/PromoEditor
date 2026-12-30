@@ -120,6 +120,10 @@ def main():
         # The single public switch may still explicitly choose free creation.
         page.locator("#quick-ai-toggle").uncheck()
         assert page.locator("#mode-template").is_checked()
+        page.locator("#approved-preset-btn").click()
+        page.wait_for_function("document.getElementById('model').value === 'ZubrTrail 500'")
+        assert not page.locator("#quick-ai-toggle").is_checked()
+        assert not page.locator("#use-openai").is_checked()
         page.locator("#quick-ai-toggle").check()
         assert page.locator("#mode-hybrid").is_checked()
         assert page.locator("#openai-posters-workflow").is_hidden()
@@ -135,13 +139,6 @@ def main():
             "name": "customer-product.png",
             "mimeType": "image/png", "buffer": photo,
         })
-        # Browser-only model: back-end selection and exact source handling
-        # are already covered separately in API tests.
-        page.evaluate("""() => {
-            window.PromoAssets.isReady = () => true;
-            window.PromoAssets.getReport = () =>
-                ({selected_assets:{primary_photo:'photo_1'}});
-        }""")
 
         assert not page.locator("#verify-posters").is_checked()
         page.locator("#verify-posters").check()
@@ -149,19 +146,20 @@ def main():
         def decline(dialog):
             confirmations.append(dialog.message)
             dialog.dismiss()
-        page.once("dialog", decline)
         page.locator("#generate-btn").click()
-        assert confirmations and "До 3 платных вызовов OpenAI Images" in confirmations[0], confirmations
-        assert "PNG/JPEG, НЕ SVG" in confirmations[0]
-        assert "кэш" in confirmations[0]
-        assert "1 платный Responses-запрос" in confirmations[0]
-        assert "до 2 платных Images-запросов" not in confirmations[0]
-        assert "точных пропорциях 4:3 и 9:16" in confirmations[0]
-        assert not posts, "Rejecting a paid call must make ZERO requests"
+        page.locator("#brief-review").wait_for()
+        preview = page.locator("#brief-review").inner_text()
+        for expected in ("До 3 платных вызовов OpenAI Images", "PNG/JPEG, без SVG",
+                         "кэша", "1 платный Responses-запрос", "4:3", "9:16",
+                         "customer-product.png", "TEST INDUSTRIAL TRAILER 500", "Вручную"):
+            assert expected in preview, preview
+        assert "до 2 платных Images-запросов" not in preview
+        page.locator("#review-back").click()
+        assert not posts, "Cancelling must make ZERO generation requests"
         assert page.locator("#loading").is_hidden()
 
-        page.once("dialog", lambda dialog: dialog.accept())
         page.locator("#generate-btn").click()
+        page.locator("#confirm-generation").click()
         page.wait_for_function(
             "() => !document.getElementById('download-panel').hidden",
             timeout=30000,

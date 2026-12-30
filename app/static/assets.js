@@ -10,6 +10,7 @@
                 detail:'detail',drawing:'drawing',background:'background',reference_example:'reference_example'};
   const files=Object.fromEntries(FIELDS.map(id=>[id,[]]));
   const preferences={};
+  let revision=0;
   const thumbs=[];
   const skipChange=new Set();
   let report=null,dirty=true,busy=false,aiReady=false,accepted=false;
@@ -19,6 +20,17 @@
     if(node){node.textContent=message;node.classList.toggle('is-warning',warning);}
   }
   function fileKey(file){return [file.name,file.size,file.lastModified,file.type].join('|');}
+  // IDs are positional. Preserve explicit choices only for the same File
+  // objects when another photo, logo or document is added or removed.
+  function rememberChoices(){
+    const saved=new Map(rows().map(row=>[row.file,preferences[row.id]]));
+    return ()=>{
+      for(const key of Object.keys(preferences))delete preferences[key];
+      for(const row of rows()){
+        if(saved.has(row.file)&&saved.get(row.file))preferences[row.id]=saved.get(row.file);
+      }
+    };
+  }
   function rows(){
     const out=[];
     const add=(id,kind,offset=0)=>{
@@ -110,9 +122,9 @@
       remove.type='button';remove.title='Удалить '+entry.file.name;
       remove.setAttribute('aria-label','Удалить файл '+entry.file.name);
       remove.addEventListener('click',()=>{
+        const restore=rememberChoices();
         files[entry.field].splice(entry.index,1);
-        // File IDs depend on positions, so never apply stale preferences.
-        for(const key of Object.keys(preferences))delete preferences[key];
+        restore();
         report=null;replaceInput(entry.field);
         markStale('Файл удалён. Повторите анализ, чтобы обновить выбор.');
         renderFiles();
@@ -128,6 +140,7 @@
     input.dispatchEvent(new Event('change',{bubbles:true}));
   }
   function markStale(message){
+    revision++;
     dirty=true;accepted=false;
     announce(message||'Список изменился. Проанализируйте файлы перед генерацией.',true);
     $('asset-approve')?.classList.remove('is-accepted');
@@ -148,6 +161,7 @@
   function handleFiles(event){
     const id=event.target.id;
     if(skipChange.delete(id)){renderFiles();return;}
+    const restore=rememberChoices();
     const incoming=Array.from(event.target.files||[]);
     if(!incoming.length){
       files[id]=[];
@@ -162,7 +176,7 @@
     }else{
       files[id]=incoming.slice(0,1);
     }
-    for(const key of Object.keys(preferences))delete preferences[key];
+    restore();
     report=null;
     // All FileLists stay in sync with append-style selection.
     replaceInput(id);
@@ -188,7 +202,7 @@
     return line;
   }
   function extractedSpecs(){
-    if(!report)return [];
+    if(dirty||!report)return [];
     const parsed=report.extracted_data||{};
     const source=(parsed.suggested_specs||[]).map(item=>({
       label:item.label,value:item.value,source_file:item.source_file,source_excerpt:item.source_excerpt
@@ -203,6 +217,7 @@
     return source.slice(0,12);
   }
   function extraFacts(){
+    if(dirty)return null;
     const ai=report?.extracted_data?.ai_suggestions;
     if(!ai||typeof ai!=='object')return null;
     const result={};
@@ -284,6 +299,7 @@
     if(ai&&!window.confirm(
       'Для оценки ВСЕХ изображений и извлечения сведений из документов будут выполнены платные запросы OpenAI (возможно несколько). Подтвердить анализ?'
     ))return null;
+    const requestedRevision=revision;
     busy=true;
     $('analyze-assets-btn').disabled=true;
     $('asset-rebuild').disabled=true;
@@ -297,6 +313,7 @@
       const response=await fetch('/api/analyze-assets',{method:'POST',body:form});
       if(!response.ok)throw Error(await errorText(response));
       const result=await response.json();
+      if(requestedRevision!==revision)throw Error('Набор файлов изменился. Повторите проверку.');
       if(!Array.isArray(result.project_assets)||!result.selected_assets)
         throw Error('Сервер вернул неполный анализ файлов.');
       report=result;dirty=false;accepted=false;
@@ -323,6 +340,7 @@
       'Без ключа OpenAI доступна бесплатная техническая оценка (разрешение, резкость, повторы).';
   }
   function reset(){
+    revision++;
     for(const id of FIELDS){
       files[id]=[];
       $(id).value='';
@@ -357,7 +375,18 @@
     announce('Чёрно-белые технические схемы распознаются автоматически. При необходимости выберите «Использовать как чертёж» и нажмите «Пересобрать выбор».');
   });
   renderFiles();
+  function choosePrimary(id){
+    const photos=rows().filter(row=>row.kind==='photo');
+    if(!photos.some(row=>row.id===id))return;
+    for(const row of photos){
+      if(preferences[row.id]==='include')delete preferences[row.id];
+    }
+    if(id)preferences[id]='include';
+    markStale('Вы выбрали главное фото. Остальные материалы проверим перед запуском.');
+    renderFiles();
+  }
   window.PromoAssets={
+    choosePrimary,preference:id=>preferences[id]||'auto',revision:()=>revision,
     append,analyze,reset,setAiReady,extractedSpecs,extraFacts,rows,
     invalidateSelection:()=>markStale('Данные товара обновлены. Фотографии сохранены; программа перепроверит их при создании.'),
     hasFiles:()=>fileCount()>0,isReady:()=>!dirty&&!!report,

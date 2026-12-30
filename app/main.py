@@ -295,6 +295,22 @@ async def _asset_groups(form):
     return groups
 
 
+def _check_reviewed_assets(cached, report):
+    """Reject a changed assignment or file before any paid image call."""
+    def material_ids(data):
+        return [(item['id'], item['sha256'], item['preference'])
+                for item in data['project_assets']]
+
+    try:
+        previous = json.loads(cached)
+        if (previous['selected_assets'] == report['selected_assets']
+                and material_ids(previous) == material_ids(report)):
+            return
+    except (KeyError, TypeError, ValueError):
+        pass
+    raise ValueError('Выбор материалов изменился. Проверьте задание ещё раз.')
+
+
 def _asset_review(form):
     preferences=form.get('asset_preferences','{}')
     cached=form.get('asset_report')
@@ -1261,9 +1277,7 @@ async def create_ai_concepts(request:Request):
         ) from exc
 
 
-@app.post('/api/prompt')
-async def preview_promo_prompt(request:Request):
-    """Free, deterministic and inspectable intermediate step: form -> prompt."""
+async def _preview_input(request: Request):
     if int(request.headers.get('content-length') or 0)>48000:
         raise HTTPException(413,detail='Слишком большой бриф.')
     try:
@@ -1274,6 +1288,25 @@ async def preview_promo_prompt(request:Request):
         report=original.get('asset_report') if isinstance(original,dict) else None
     except json.JSONDecodeError:
         raise HTTPException(400,detail='Некорректный JSON.')
+    return brief, report
+
+
+@app.post('/api/brief-review')
+async def preview_brief(request: Request):
+    """Use the same copy and arithmetic as the Images job. No AI or job creation."""
+    brief, _ = await _preview_input(request)
+    if not brief['model']:
+        raise HTTPException(400, detail='Укажите название товара.')
+    copy = approved_full_copy(brief)
+    if brief['show_roi'] and not copy['verified_economic_scenario']:
+        raise HTTPException(400, detail='Проверьте параметры расчёта выгоды.')
+    return {'brief': brief, 'copy': copy}
+
+
+@app.post('/api/prompt')
+async def preview_promo_prompt(request:Request):
+    """Free, deterministic and inspectable intermediate step: form -> prompt."""
+    brief, report = await _preview_input(request)
     try:prompt=build_promo_prompt(brief,report)
     except ValueError as exc:raise HTTPException(400,detail=str(exc))
     return {'prompt':prompt,'formats':['4x3','9x16'],'ai_required':False,
@@ -1490,11 +1523,18 @@ async def _generate_from_form(form, progress=None, on_ready=None):
     if not isinstance(supplied_prompt,str) or len(supplied_prompt)>8000:
         raise HTTPException(400,detail='Промпт не должен превышать 8000 символов.')
     try:
-        if progress: progress('Проверяем загруженные фотографии и выбираем главный ракурс')
+        # A reviewed job must never pay for another ranking or silently use
+        # different bytes under the same positional file ID.
+        reviewed = form.get('reviewed_assets') == 'true'
+        if reviewed and not cached:
+            raise ValueError('Повторите проверку загруженных материалов.')
+        if progress: progress('Проверяем загруженные фотографии и главный ракурс')
         report,records=await asyncio.to_thread(
             analyze_project,groups,prefs,cached_report=cached,use_ai=False,
-            rank_photos_with_ai=(mode=='hybrid'),
+            rank_photos_with_ai=(mode=='hybrid' and not reviewed),
             requirements=brief.get('design_notes',''))
+        if reviewed:
+            _check_reviewed_assets(cached, report)
         # Approved user edits to the prompt are kept. Asset choices are still
         # appended as non-instructional, real file-derived context.
         assets_prompt=build_promo_prompt(brief,report)
@@ -1580,9 +1620,11 @@ async def _generate_from_form(form, progress=None, on_ready=None):
             # Use uploaded style FILES directly, not the asset ranker's
             # optional selection. An approved example must never silently
             # disappear before the expensive Images request.
-            customer_style_files=[
-                raw for _,raw in (
-                    groups['reference_examples']+groups['references'])][:2]
+            customer_style_files = [
+                item['raw'] for kind in ('reference_example', 'reference')
+                for item in records.values()
+                if item['kind'] == kind and item['preference'] != 'exclude'
+            ][:2]
             style_board=combine_style_references(
                 customer_style_files[0] if customer_style_files else None,
                 customer_style_files[1:])
@@ -1767,7 +1809,7 @@ def _inspect_documents_sync(docs):
             raise HTTPException(400,detail=f'{name}: {exc}') from exc
         contents.append(f'\n----- FILE {name} -----\n'+text)
         warnings.extend([f'{name}: {msg}' for msg in issues])
-        parsed.append({'file':name,'characters':len(text)})
+        parsed.append({'file':name,'characters':len(text),'specs':heuristics(text)})
     return warnings,parsed,'\n'.join(contents)[:35000]
 
 

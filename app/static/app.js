@@ -6,6 +6,9 @@
   const placeholders = {documents:'Документы с характеристиками',logo:'Логотип для выбранного прицепа',detail:'Дополнительный ракурс',drawing:'PNG, JPG или PDF',references:'Референсы (необязательно)',background:'Свой фон (необязательно)',reference_example:'Пример оформления (необязательно)'};
   let latest = null;
   let apiReady = false;
+  const briefReview=window.PromoBrief;
+  let preparing=false;
+  let reviewedTask='';
   let isBusy = false;
   let pollingPaidTask = false;
   let pendingPaidTask='';
@@ -202,6 +205,10 @@
           state.result.job_id!==shownReadyJob){
         shownReadyJob=state.result.job_id;
         latest=state.result;
+        if(reviewedTask===taskId){
+          briefReview.snapshot(latest.job_id);
+          reviewedTask='';
+        }
         presentGeneratedResult();
       }
       const age=Number.isFinite(state.stage_age_seconds)?
@@ -223,7 +230,7 @@
     const heroFiles=Array.from($('hero').files);
     const hero=heroFiles[0];
     $('hero-label').textContent=heroFiles.length>1?`${heroFiles.length} фотографий товара`:hero?(hero.name.length>45?hero.name.slice(0,42)+'…':hero.name):'Загрузите фото товара';
-    $('hero-hint').textContent=hero?'Можно добавить другие ракурсы: OpenAI выберет главный.':'Загрузите несколько ракурсов: OpenAI выберет главный.';
+    $('hero-hint').textContent=hero?'Можно добавить ещё фотографии.':'Добавьте один или несколько ракурсов.';
     $('hero-drop').classList.toggle('has-file',Boolean(hero));
     $('clear-hero').hidden=!hero;
     for(const id of fileIds.filter(v=>v!=='hero')){
@@ -236,7 +243,7 @@
     $('inspect-btn').disabled=isBusy||!$('documents').files.length;
     $('inspect-btn').hidden=!$('documents').files.length;
     const count=fileIds.reduce((total,id)=>total+$(id).files.length,0);
-    $('file-feedback').textContent=count?`Файлов: ${count}. При нескольких фото OpenAI выберет главный ракурс для ребрендинга.`:'Изображения сохранятся в ZIP без изменений.';
+    $('file-feedback').textContent=count?`Загружено файлов: ${count}. Назначение каждого покажем до запуска.`:'Сначала добавьте фотографию товара.';
   }
   function refreshStyle(){
     document.querySelectorAll('[data-style]').forEach(button=>{
@@ -256,7 +263,7 @@
       $(id).closest('label').classList.toggle('is-disabled',!apiReady);
     }
     $('hybrid-mode-hint').textContent=apiReady?
-      'OpenAI Images самостоятельно оформляет ДВА цельных рекламных плаката: композиция, фото, типографика, ТТХ, габариты, цена и контакты. Оригинал чертежа сохраняется отдельно. Без программных плашек. До 3 платных Images; возможно платное ранжирование фото. PNG/JPEG, без обрезки. Все цифры перепроверить.':
+      'OpenAI Images самостоятельно оформляет ДВА цельных рекламных плаката: композиция, фото, типографика, ТТХ, габариты, цена и контакты. Оригинал чертежа сохраняется отдельно. Без программных плашек. До 3 платных Images. Подтверждённое фото закреплено. PNG/JPEG, без обрезки. Все цифры перепроверить.':
       'Недоступно: на сервере не подключён OpenAI. Выберите бесплатный вариант.';
     refreshGenerationMode();
   }
@@ -272,7 +279,6 @@
   function refreshGenerationMode(){
     const ai=isAiPro();
     const hybrid=isHybrid();
-    const referencePro=get('style')==='reference_pro';
     // Reference PRO is a full OpenAI art brief, NOT a deterministic
     // reference renderer. Technical correctness of AI raster is not proven.
     if(hybrid)$('use-openai').checked=true;
@@ -280,6 +286,9 @@
     $('use-openai').closest('.ai-choice').classList.toggle('is-disabled',!apiReady);
     const simple=$('quick-ai-toggle');
     const paidInTemplate=!hybrid&&!ai&&checked('use-openai');
+    $('design-actions').closest('label').hidden=!paidInTemplate;
+    for(const option of document.querySelectorAll('[data-style=graphite],[data-style=minimal]'))
+      option.hidden=hybrid;
     simple.checked=hybrid||paidInTemplate;
     simple.disabled=!apiReady||ai;
     if($('verify-posters'))$('verify-posters').disabled=!apiReady||!hybrid||isBusy;
@@ -289,9 +298,7 @@
       ?(ai
         ?'Экспериментальные AI-концепции: параметры и стоимость указаны в разделе «Дополнительно».'
         :hybrid
-          ?(referencePro
-            ?'Рекламный PRO: OpenAI самостоятельно разрабатывает два полноценных плаката с одним выбранным ребрендированным ракурсом. Эталон необязателен. Сразу 4:3 и 9:16, без добавления полей. До 3 платных Images; возможен AI-выбор фото. Дополнительные исходные ракурсы сохраняются отдельно. PNG/JPEG и ZIP без SVG.'
-            :'OpenAI целиком рисует 4:3 и самостоятельный 9:16 в одном выбранном ребрендированном ракурсе. Сразу 4:3 и 9:16, без добавления полей. До 3 платных Images; возможен AI-выбор фото. PNG/JPEG, локальные правки доступны после генерации.')
+          ?'ИИ рисует оба плаката с текстом. До 3 платных Images: маркировка и два формата. PNG/JPEG.'
           :paidInTemplate
             ?'AI генерирует два фона по обычному шаблону — 2 платных запроса, без AI-арт-директора.'
             :'Без AI: бесплатная сборка по локальному шаблону.')
@@ -302,9 +309,8 @@
     for(const id of ['ai-creative-settings','ai-concepts-workflow',
       'openai-posters-workflow','prompt-workflow','expert-prompt'])
       $(id).hidden=true;
-    $('generate-btn').textContent=ai
-      ?'Собрать выбранную AI-концепцию →':'Создать промо →';
-    $('generate-btn').disabled=isBusy||Boolean(pendingPaidTask)||(ai && selectedAiConcept===null);
+    $('generate-btn').textContent=preparing?'Проверяем задание…':'Проверить задание →';
+    $('generate-btn').disabled=preparing||isBusy||Boolean(pendingPaidTask)||(ai && selectedAiConcept===null);
     $('generate-concepts-btn').disabled=isBusy||!apiReady;
     $('generate-ai-posters-btn').disabled=isBusy||!apiReady;
     updatePendingTaskControls();
@@ -316,15 +322,13 @@
           apiReady?'Сначала выберите один из трёх AI-дизайнов. Эталон не обязателен.':
             'На сервере нет OPENAI_API_KEY. Доступен быстрый шаблон.');
       }else if(hybrid){
-        setStatus(apiReady?'AI-постеры · до 3 платных вызовов OpenAI Images':'AI недоступен',
-          apiReady?(referencePro
-            ?'Рекламный PRO: AI самостоятельно создаёт оба плаката, даже без эталона. При наличии эталон подсказывает стиль. Все исходные ТТХ передаются модели; точность растра нужно проверить.'
-            :'AI создаёт ЦЕЛЫЙ рекламный плакат, без алгоритмического наложения текстовых блоков. Результат растровый.'):
-            'Выберите бесплатный шаблон.');
+        setStatus('Два плаката с ИИ · 4:3 и 9:16',
+          checked('verify-posters')?'До 3 платных вызовов OpenAI Images и 1 платный Responses-запрос для сверки.':
+            'До 3 платных вызовов OpenAI Images. Запуск только после подтверждения.');
       }else{
         setStatus(checked('use-openai')?'Шаблон с AI-фоном':'Без AI · бесплатно',
           checked('use-openai')?'Два платных запроса. Сохраним ваши фотографии и данные.':
-            'Точные макеты 4:3 и 9:16 без платных запросов.');
+            'Два макета по шаблону · 4:3 и 9:16. Платных запросов нет.');
       }
     }
   }
@@ -560,6 +564,7 @@
   // after the browser was refreshed mid-generation. Never pay twice.
   function presentGeneratedResult(){
     if(!latest?.images)return;
+    briefReview.showSnapshot(latest.job_id);
       const gaps=(latest.warnings||[]).filter(w=>/ТТХ|Габариты|Цена не указана/.test(w)).slice(0,4);
       $('result-warnings').hidden=!gaps.length;
       $('result-warning-items').replaceChildren();
@@ -869,8 +874,53 @@
     finally{busy(false);}
   }
 
+  function reviewState(){
+    return JSON.stringify([formBrief(),isHybrid(),isAiPro(),checked('use-openai'),
+      checked('verify-posters'),checked('use-demo'),get('image-model'),get('image-quality'),
+      window.PromoAssets.revision(),selectedAiConcept]);
+  }
+
+  async function prepareGeneration(newVariation,paid){
+    const state=reviewState();
+    const ensureCurrent=()=>{
+      if(state!==reviewState()||isBusy||pendingPaidTask)
+        throw new Error('Пока шла проверка, задание изменилось. Проверьте его ещё раз.');
+    };
+    if(window.PromoAssets.hasFiles()&&!window.PromoAssets.isReady()){
+      setStatus('Проверяем материалы','Выбираем файлы без платных запросов.','working');
+      const report=await window.PromoAssets.analyze(formBrief(),{freeOnly:true});
+      if(!report)throw new Error('Дождитесь окончания анализа и повторите проверку.');
+    }
+    const selected=window.PromoAssets?.getReport?.();
+    if(!selected?.selected_assets?.primary_photo&&!checked('use-demo'))
+      throw new Error('Не выбрано главное фото. Нажмите на нужный ракурс под загруженными файлами.');
+    ensureCurrent();
+    const payload=formBrief();
+    if(payload.show_roi){
+      for(const key of Object.keys(payload.roi))payload.roi[key]=payload.roi[key].replace(/\s/g,'');
+      payload.price=payload.price.replace(/\s/g,'');
+    }
+    const response=await fetch('/api/brief-review',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
+    });
+    if(!response.ok)throw new Error(await readError(response));
+    const {brief,copy}=await response.json();
+    const prompt=isHybrid()?'':
+      ((promptDirty||!get('promo-prompt').trim())?await buildPrompt():get('promo-prompt').trim());
+    ensureCurrent();
+    if(selected!==window.PromoAssets.getReport())throw new Error('Проверьте обновлённый выбор файлов.');
+    const accepted=await briefReview.review({brief,copy,report:selected,hybrid:isHybrid(),paid,
+      verify:checked('verify-posters'),variation:isHybrid()&&newVariation,demo:checked('use-demo')});
+    if(!accepted)return null;
+    ensureCurrent();
+    if(selected!==window.PromoAssets.getReport())throw new Error('Выбор файлов изменился. Проверьте задание.');
+    return {brief,prompt,selected};
+  }
+
   async function generate(newVariation=false){
     if(isBusy||pendingPaidTask)return;
+    if(preparing||isDemoLoading)return;
+    $('brief-validation-error')?.remove();
     clearError();
     if(!get('model').trim()){
       showError('Укажите название или модель товара — это нужно для заголовка промо-листа.','model');return;
@@ -892,16 +942,35 @@
     }
     if(checked('use-openai')&&!apiReady){showError('OpenAI не подключён на сервере. Используйте обычную сборку или настройте ключ в VPS.');return;}
     if(!checked('use-openai')&&!isHybrid()&&!$('hero').files.length&&!$('detail').files.length&&!checked('use-demo')){
-      showError('Сначала добавьте фото товара или нажмите «Заполнить пример» для пробного комплекта.');return;
+      showError('Добавьте фотографию товара. Пример заполняет только данные.');return;
     }
     const paidRendering=isHybrid()||checked('use-openai');
-    if(isHybrid()&&!window.confirm(
-      (newVariation?'Создать НОВЫЙ художественный вариант с новыми платными вызовами? ':'')+
-      'OpenAI создаст два цельных плаката с надписями и габаритами. Только выбранный ребрендированный ракурс попадёт в Images; остальные фото и чертёж сохраняются отдельно. До 3 платных вызовов OpenAI Images: ребрендинг и два формата, возможен платный выбор главного фото. '+
-      'Плакаты сразу генерируются в точных пропорциях 4:3 и 9:16; без автоматической дорисовки и добавления полей. '+
-      (checked('verify-posters')?'Дополнительно: 1 платный Responses-запрос для сверки обоих плакатов, осей, всех маркировок, логотипа и исходной геометрии. ':'AI-сверка отключена. ')+
-      'Повтор того же варианта использует сохранённый кэш, пока он не истёк. Результат PNG/JPEG, НЕ SVG, без обрезки. Данные и логотип требуют ручного утверждения. Продолжить?'
-    ))return;
+    const issue=briefReview.validate(formBrief(),isHybrid());
+    if(issue){
+      const field=$(issue[0]);
+      const notice=document.createElement('div');
+      notice.id='brief-validation-error';
+      notice.className='review-warning';
+      notice.setAttribute('role','alert');
+      notice.textContent=issue[1];
+      field.closest('label').after(notice);
+      field.addEventListener('input',()=>notice.remove(),{once:true});
+      briefReview.jump(issue[0]);
+      return;
+    }
+    let approved;
+    preparing=true;
+    refreshGenerationMode();
+    try{
+      approved=await prepareGeneration(newVariation,paidRendering);
+      if(!approved)return;
+    }catch(error){
+      showError(error.message||'Не удалось проверить задание.');
+      return;
+    }finally{
+      preparing=false;
+      refreshGenerationMode();
+    }
     if(isHybrid()&&newVariation){
       posterVariation=Array.from(crypto.getRandomValues(new Uint8Array(16)),
         n=>n.toString(16).padStart(2,'0')).join('');
@@ -934,25 +1003,15 @@
           'Возможна нехватка оперативной памяти на VPS. Не запускайте второй раз.','working');
     },90000);
     try {
-      if(window.PromoAssets?.hasFiles()&&!window.PromoAssets.isReady()){
-        // The basic workflow runs FREE asset analysis automatically.
-        // Even when an expert explicitly enabled paid analysis, do not
-        // spend on it without using the separate confirmed action.
-        setStatus('Выбираем главное фото','Бесплатно проверяем ракурсы и роли файлов.','working');
-        const report=await window.PromoAssets.analyze(formBrief(),{freeOnly:true});
-        if(!report)throw new Error('Не удалось автоматически выбрать файлы.');
-      }
-      const selected=window.PromoAssets?.getReport?.();
-      if(isHybrid()&&window.PromoAssets?.hasFiles()&&!selected?.selected_assets?.primary_photo)
-        throw new Error('Не найдено главное фото товара. Откройте проверку материалов и назначьте главный ракурс.');
       setStatus(paidRendering?'Создаём AI-постеры':'Создаём оба макета',
         isHybrid()?'OpenAI полностью создаёт художественную композицию и типографику 4:3 и 9:16. Это платные растровые изображения, проверьте значения.':
           paidRendering?'Создаём макеты с OpenAI. Это платные вызовы.':
           'Горизонтальный 4:3 и вертикальный 9:16, включая редактируемые SVG.','working');
-      const prompt=isHybrid()?'':
-        ((promptDirty||!get('promo-prompt').trim())?await buildPrompt():get('promo-prompt').trim());
-      const form=new FormData();form.append('payload',JSON.stringify(formBrief()));
+      const {brief,prompt}=approved;
+      const form=new FormData();
+      form.append('payload',JSON.stringify(brief));
       form.append('prompt',prompt);
+      if(approved.selected)form.append('reviewed_assets','true');
       if(window.PromoAssets)window.PromoAssets.append(form);
       else fileIds.forEach(id=>appendFiles(form,id));
       form.append('use_openai',String(isHybrid()||checked('use-openai')));
@@ -975,8 +1034,11 @@
       const result=await response.json();
       if(isHybrid()){
         rememberPaidTask(result.task_id);
+        reviewedTask=result.task_id;
         latest=await pollAiGeneration(result.task_id);
       }else latest=result;
+      if(!isHybrid()||reviewedTask===result.task_id)briefReview.snapshot(latest.job_id);
+      reviewedTask='';
       presentGeneratedResult();
     }catch(error){
       setStatus(latest?.review_pending?'Плакаты сохранены, статус сверки неизвестен':'Не удалось создать файлы',
@@ -1008,6 +1070,8 @@
     if(!$('documents').files.length){showError('Сначала приложите документы с характеристиками.');return;}
     const invalid=validateFiles();if(invalid){showError(invalid);return;}
     if(checked('parse-ai')&&!apiReady){showError('OpenAI недоступен. Выключите платный анализ документов.');return;}
+    if(checked('parse-ai')&&!window.confirm('Извлечь характеристики с помощью OpenAI? Это отдельный платный запрос.'))return;
+    const revision=window.PromoAssets.revision();
     $('inspect-btn').disabled=true;$('inspect-btn').textContent='Извлекаем характеристики…';
     try {
       const form=new FormData();appendFiles(form,'documents');
@@ -1018,7 +1082,9 @@
       const result=await response.json();
       const ai=result.ai_suggestions;
       const pairsFound=ai&&Array.isArray(ai.specs)?ai.specs.map(v=>[v.label,v.value]).filter(p=>p[0]&&p[1]):result.suggested_specs||[];
+      if(revision!==window.PromoAssets.revision())throw new Error('Вложения изменились. Повторите извлечение из документов.');
       $('extract-result').value=asLines(pairsFound);
+      briefReview.extracted(result,pairsFound);
       $('extract-summary').textContent=`Обработано: ${(result.files||[]).map(v=>v.file).join(', ')}. ${[...(result.warnings||[]),...(ai?.warnings||[])].join(' ')}`;
       $('pro-workspace').open=true;
       $('advanced-settings').open=true;
@@ -1050,6 +1116,7 @@
     for(const id of ['extra-payload','distance','rate','trips','years','baseline-price'])set(id,'');
     for(const id of fileIds)$(id).value='';
     window.PromoAssets?.reset();
+    briefReview.reset();
     $('extract-box').hidden=true;
     $('advanced-settings').open=false;
     $('color-label').textContent='#E31B26';
@@ -1065,26 +1132,27 @@
     if(isBusy||isDemoLoading)return;
     clearError();
     const button=$('approved-preset-btn');
+    const before=JSON.stringify(formBrief());
+    if(briefReview.hasEdits()&&!window.confirm('Заменить введённые данные примером ZubrTrail 500? Файлы и выбранный режим сохранятся.'))return;
     button.disabled=true;
+    isDemoLoading=true;
     try{
       const response=await fetch('/api/presets/zubrtrail-500',{cache:'no-store'});
       if(!response.ok)throw new Error(await readError(response));
       const {brief}=await response.json();
       if(!brief?.model)throw new Error('Утверждённый эталон недоступен.');
+      if(before!==JSON.stringify(formBrief()))throw new Error('Данные изменились во время загрузки примера. Введённые значения сохранены.');
       fillBrief(brief);
+      briefReview.reset(briefReview.preset,brief);
       invalidateAiConcepts();
       // Selecting the approved data must NEVER delete photographs, logo,
       // drawing or reference files that the customer uploaded first.
       // Recheck selected roles against the updated approved brief instead.
       window.PromoAssets?.invalidateSelection();
       $('use-demo').checked=false;
-      $('use-openai').checked=apiReady;
-      $('mode-hybrid').checked=apiReady;
-      $('mode-template').checked=!apiReady;
-      $('mode-ai-pro').checked=false;
       $('advanced-settings').open=false;
       $('brief-data-hint').hidden=false;
-      $('brief-data-hint').textContent='Рекламный PRO: 10 ТТХ, 7 размеров текстом, преимущества, полный расчёт выгоды, цена 6 527 000 ₽ и контакты — на обоих плакатах. Оригинал чертежа сохраняется отдельно.';
+      $('brief-data-hint').textContent='Поля заполнены из примера ZubrTrail 500. Сверьте цену, условия рейсов и телефоны со своими данными.';
       hasDemo=false;
       latest=null;$('download-panel').hidden=true;
       markPromptStale();
@@ -1093,7 +1161,7 @@
         'Цена, ТТХ и контакты заполнены; ранее загруженные фото и чертёж сохранены.');
       $('model').scrollIntoView({behavior:'smooth',block:'center'});
     }catch(error){showError(error.message||'Не удалось загрузить утверждённый эталон.');}
-    finally{button.disabled=false;}
+    finally{button.disabled=false;isDemoLoading=false;}
   }
 
   async function resetDemo(){
@@ -1118,6 +1186,7 @@
       $('color-label').textContent=selectedAccent.toUpperCase();
       for(const id of fileIds)$(id).value='';
       window.PromoAssets?.reset();
+      briefReview.reset('Старое демо');
       $('mode-template').checked=true;$('mode-hybrid').checked=false;
       $('mode-ai-pro').checked=false;
       $('use-openai').checked=false;$('use-demo').checked=true;$('parse-ai').checked=false;
@@ -1202,6 +1271,7 @@
     set('style',button.dataset.style);
     const accents={industrial:'#e31b26',reference_pro:'#e31b26',graphite:'#344054',minimal:'#315ddc'};
     set('accent',accents[button.dataset.style]);$('color-label').textContent=get('accent').toUpperCase();
+    briefReview.track('style','Вручную');briefReview.track('accent','Из стиля');
     refreshStyle();markPromptStale();invalidateResult();invalidateAiConcepts();
   }));
   $('use-openai').addEventListener('change',()=>{if(checked('use-openai')&&!apiReady){$('use-openai').checked=false;showError('OpenAI пока не подключён. Добавьте API-ключ на сервере.');}updateAi();invalidateResult();});
@@ -1241,14 +1311,19 @@
     if(!window.confirm('Перенести данные из документов в поля ТТХ? Проверьте все значения и источники перед публикацией.'))return;
     const old=pairs('specs');
     const used=new Set(old.map(row=>row[0].toLowerCase()+'|'+row[1].toLowerCase()));
-    const combined=[...old];
+    if(old.length!==lines('specs').length){
+      showError('Поправьте строки ТТХ перед добавлением. Формат строки — Название | Значение.','specs');return;
+    }
+    const combined=[...old],origins=briefReview.sources('specs');
     for(const entry of entries){
       const key=(entry.label+'|'+entry.value).toLowerCase();
       if(entry.label&&entry.value&&!used.has(key)&&combined.length<12){
         combined.push([entry.label,entry.value]);used.add(key);
+        origins.push(briefReview.documentSource(entry.source_file));
       }
     }
     set('specs',asLines(combined));
+    briefReview.track('specs',origins);
     $('pro-workspace').open=true;
     $('advanced-settings').open=true;
     $('data-facts').open=true;
@@ -1263,15 +1338,16 @@
     const values={model:'model',category:'category',slogan:'slogan',price:'price'};
     let count=0;
     for(const [key,id] of Object.entries(values)){
-      if(facts[key]&&!get(id).trim()){set(id,facts[key]);count++;}
+      if(facts[key]&&!get(id).trim()){set(id,facts[key]);briefReview.track(id,briefReview.ai);count++;}
     }
     for(const [key,id] of [['phones','phones'],['benefits','benefits']]){
       if(Array.isArray(facts[key])&&facts[key].length&&!get(id).trim()){
-        set(id,asLines(facts[key]));count++;
+        set(id,asLines(facts[key]));briefReview.track(id,briefReview.ai);count++;
       }
     }
     if(Array.isArray(facts.dimensions)&&facts.dimensions.length&&!get('dimensions').trim()){
-      set('dimensions',asLines(facts.dimensions.map(row=>[row.label,row.value])));count++;
+      set('dimensions',asLines(facts.dimensions.map(row=>[row.label,row.value])));
+      briefReview.track('dimensions',briefReview.ai);count++;
     }
     $('pro-workspace').open=true;
     $('advanced-settings').open=true;
@@ -1281,6 +1357,11 @@
     setStatus('Предложения перенесены',count?
       'Перенесено незаполненных полей: '+count+'. Проверьте каждый факт.':
       'Заполненные поля не изменены. При необходимости отредактируйте их вручную.');
+  });
+  $('documents').addEventListener('change',()=>{
+    $('extract-result').value='';
+    $('extract-box').hidden=true;
+    briefReview.track('extract-result');
   });
   window.addEventListener('promoeditor:assets-changed',()=>{
     markPromptStale();invalidateResult();invalidateAiConcepts();clearError();
@@ -1299,6 +1380,7 @@
     $('promo-prompt-status').textContent='Промпт изменён вручную. Он будет отправлен для AI-сцены и сохранён в ZIP.';
     invalidateResult();
   });
+  $('verify-posters').addEventListener('change',refreshGenerationMode);
   $('quick-ai-toggle').addEventListener('change',()=>{
     if(!apiReady){
       $('quick-ai-toggle').checked=false;
@@ -1350,7 +1432,10 @@
   $('apply-extracted').addEventListener('click',()=>{
     const values=$('extract-result').value.trim();
     if(!values){showError('Нет характеристик для переноса.');return;}
-    set('specs',values);$('pro-workspace').open=true;$('advanced-settings').open=true;$('data-facts').open=true;$('extract-box').hidden=true;
+    if(get('specs').trim()&&!window.confirm('Заменить текущие характеристики данными из документа?'))return;
+    set('specs',values);
+    briefReview.track('specs',briefReview.sources('extract-result'));
+    $('pro-workspace').open=true;$('advanced-settings').open=true;$('data-facts').open=true;$('extract-box').hidden=true;
     markPromptStale();invalidateResult();setStatus('ТТХ перенесены','Проверьте каждую характеристику до публикации.');
     $('specs').scrollIntoView({behavior:'smooth',block:'center'});
   });
