@@ -45,6 +45,9 @@ def _check(concept: dict, brief: dict) -> dict:
     """Trust only complete, independently renderable layouts and safe metadata."""
     if not isinstance(concept, dict):
         raise ValueError("Некорректный план дизайна.")
+    if brief.get("_protected"):
+        from . import campaign
+        return campaign.validate(concept)
     bare = {key: value for key, value in concept.items()
             if key not in ("id", "layout_repair")}
     validate_concept(bare)
@@ -60,6 +63,10 @@ def _pick_sales_concept(concepts: list[dict], brief: dict, assess_layout=None) -
         raise ValueError("OpenAI не предложил читаемую композицию.")
 
     def score(item: dict) -> int:
+        if brief.get("_protected"):
+            areas = [c["stage"]*(1000-c["title_share"])
+                     for c in item["campaign"]["compositions"].values()]
+            return sum(areas) - (assess_layout(item)*3_000_000 if assess_layout else 0)
         wide = item["layouts"]["4x3"]["hero"]
         tall = item["layouts"]["9x16"]["hero"]
         # An expressive product shot is crucial; preserve the portrait view.

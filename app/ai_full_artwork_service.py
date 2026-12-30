@@ -58,6 +58,31 @@ def _output_box(fmt: str, rect: dict) -> dict:
 def _prompt(brief: dict, concept: dict, fmt: str) -> str:
     """Build a visual-art request from AI-authored coordinates, not a template."""
     layout = concept["layouts"][fmt]
+    if brief.get("_protected"):
+        from .campaign import landscape, skyline
+        design = concept["campaign"]
+        composition = design["compositions"][fmt]
+        direction = {
+            "canvas": FORMAT_SIZES[fmt][1],
+            "stage_box_normalized_1000": _output_box(fmt, skyline(layout)),
+            "quiet_negative_space": _output_box(fmt, layout["header"]),
+            "graphic_motion": [r for r in composition["ribbons"] if r["surface"] == "scene"],
+            "light_and_mood": landscape(concept["scene_prompt"]),
+            "palette": concept["palette"],
+        }
+        return (
+            "Photograph ONE panoramic natural landscape at infinity. The visible upper "
+            "stage box must contain only dramatic luminous open sky, volumetric clouds, "
+            "directional light and a far distant natural horizon along its bottom edge. "
+            "Use the supplied motion only to guide cloud perspective. The quiet zone "
+            "is darker sky. No foreground or midground subjects, structures or man-made objects. "
+            "Continue with featureless terrain below the horizon. No graphic overlays. "
+            "Extend to the canvas edges. All coordinates refer to the full canvas in thousandths. "
+            "Do not paint ANY product, vehicles, silhouettes, machinery, shadows of objects, "
+            "technical drawings, diagrams, schematics, icons, panels, borders, logos, "
+            "letters or numbers anywhere on the canvas. No watermarks. No pseudo-text. "
+            + json.dumps(direction, ensure_ascii=False, separators=(",", ":"))
+        )
     regions = [
         {
             "role": name,
@@ -139,10 +164,14 @@ def generate_complete_artworks(
     if quality not in IMAGE_QUALITIES:
         raise ValueError("Недопустимое качество OpenAI Images.")
     from .ai_layout import validate_concept, validate_renderability
-    validate_concept({k: v for k, v in concept.items()
-                      if k not in ("id", "layout_repair")})
-    for fmt in FORMAT_SIZES:
-        validate_renderability(concept, brief, fmt)
+    if brief.get("_protected"):
+        from .campaign import validate
+        validate(concept)
+    else:
+        validate_concept({k: v for k, v in concept.items()
+                          if k not in ("id", "layout_repair")})
+        for fmt in FORMAT_SIZES:
+            validate_renderability(concept, brief, fmt)
     if cache_dir is None:
         cache_dir = _default_visual_cache(
             brief, True, [], model, quality, VERSION,

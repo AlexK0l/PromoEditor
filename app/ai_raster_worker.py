@@ -24,7 +24,18 @@ def render_files(svg_path: Path, png_path: Path, jpeg_path: Path) -> None:
 
     # Rasterize DIRECTLY to disk; never accumulate a full-size PNG byte string
     # plus the SVG string and a second JPEG byte string in the parent process.
-    cairosvg.svg2png(url=str(svg_path), write_to=str(png_path))
+    from .monolit import paint_text, separate_text
+    background, labels = separate_text(svg_path)
+    if background is None:
+        cairosvg.svg2png(url=str(svg_path), write_to=str(png_path))
+    else:
+        cairosvg.svg2png(bytestring=background, write_to=str(png_path))
+        del background
+        with Image.open(png_path) as source:
+            poster = source.convert("RGB")
+        paint_text(poster, labels)
+        poster.save(png_path)
+        poster.close()
     with Image.open(png_path) as rendered:
         if rendered.mode == "RGB":
             rendered.save(jpeg_path, format="JPEG", quality=90, subsampling=0)

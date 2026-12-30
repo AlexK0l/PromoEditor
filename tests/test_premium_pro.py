@@ -18,7 +18,7 @@ def _found(root,prefix,tag=None):
 
 
 def _words(root):
-    return " ".join(" ".join(el.itertext())
+    return " ".join(" ".join("".join(line.itertext()) for line in el)
                     for el in root.findall(".//s:text",SVG))
 
 
@@ -143,4 +143,4 @@ def test_9x16_keeps_existing_independent_portrait_contract():
     assert root.get("viewBox")=="0 0 1080 1920"
     assert not _found(root,"pro7-price-ribbon","polygon")
     assert _found(root,"pro-cta","rect")
-    assert "ZubrTrail 500" in _words(root)
+    assert "ZUBRtrail 500" in _words(root)

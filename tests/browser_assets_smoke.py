@@ -54,7 +54,7 @@ def main():
         page.evaluate("document.getElementById('reset-btn').click()")
         page.wait_for_function(
             "document.getElementById('reset-btn').textContent==='Очистить форму'")
-        assert page.locator('#model').input_value()=='ZubrTrail 500'
+        assert page.locator('#model').input_value()=='ZUBRtrail 500'
         assert page.locator('#style').input_value()=='reference_pro'
         assert page.locator('#proof-points').input_value()==''
         assert page.locator('#use-demo').is_checked()
@@ -145,7 +145,7 @@ def main():
         # it must be placed in the drawing role automatically.
         other=browser.new_page(viewport={'width':1380,'height':900})
         other.goto(BASE,wait_until='domcontentloaded')
-        other.locator('#model').fill('ZubrTrail drawing selection')
+        other.locator('#model').fill('ZUBRtrail drawing selection')
         sheet=Image.new('RGB',(1200,900),'white')
         pen=ImageDraw.Draw(sheet)
         pen.rectangle((42,22,1140,340),outline='#292929',width=3)
@@ -205,7 +205,7 @@ def main():
         assert not errors,errors
         quick.close()
 
-        # Applying the approved ZubrTrail brief AFTER uploading source photos
+        # Applying the approved ZUBRtrail brief AFTER uploading source photos
         # must not erase the user's artwork or make them re-upload it.
         preset=browser.new_page(viewport={'width':1024,'height':780})
         preset.goto(BASE,wait_until='domcontentloaded')
@@ -214,7 +214,7 @@ def main():
         assert preset.locator('.preset-shortcut').is_visible()
         preset.locator('#approved-preset-btn').click()
         preset.wait_for_function(
-            'document.getElementById("model").value==="ZubrTrail 500"')
+            'document.getElementById("model").value==="ZUBRtrail 500"')
         assert preset.locator('#hero').evaluate('(el)=>el.files.length')==1
         assert preset.locator('#hero').evaluate('(el)=>el.files[0].name')=='owned-product.png'
         assert preset.locator('#logo').evaluate('(el)=>el.files[0].name')=='owned-logo.png'
@@ -225,7 +225,7 @@ def main():
         preset.locator('#generate-btn').click()
         preset.locator('#brief-review').wait_for()
         assert '3 115 550 ₽' in preset.locator('#review-content').inner_text()
-        assert 'Пример ZubrTrail 500' in preset.locator('[data-field=model]').inner_text()
+        assert 'Пример ZUBRtrail 500' in preset.locator('[data-field=model]').inner_text()
         preset.keyboard.press('Escape')
         preset.locator('#price').fill('6200000')
         preset.locator('#proof-warning button').click()

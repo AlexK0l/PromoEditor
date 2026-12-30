@@ -74,7 +74,10 @@
   },{once:true});
   const get = id => $(id)?.value ?? '';
   const checked = id => Boolean($(id)?.checked);
-  const set = (id,val) => { const field=$(id);if(field)field.value = val ?? ''; };
+  const set = (id,val) => {
+    const field=$(id);
+    if(field)field.value=briefReview.spelling(id,val)??'';
+  };
   const lines = id => get(id).split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   const asLines = values => (values||[]).map(x=>Array.isArray(x)?x.join(' | '):x).join('\n');
   const pairs = id => lines(id).map(line=>{
@@ -123,7 +126,7 @@
     const banner=$('modebanner');
     banner.classList.toggle('is-working',state==='working');
     banner.classList.toggle('is-done',state==='done');
-    banner.querySelector('strong').textContent=title;
+    briefReview.brandText(banner.querySelector('strong'),title);
     banner.querySelector('small').textContent=message;
     // The visible loading panel, not just the separate mode banner, must
     // report the real server stage and never mask it with a generic spinner.
@@ -263,7 +266,7 @@
       $(id).closest('label').classList.toggle('is-disabled',!apiReady);
     }
     $('hybrid-mode-hint').textContent=apiReady?
-      'ИИ создаёт оформление и подбирает композицию. Программа накладывает исходное фото, логотип и точные данные. PNG, JPEG и SVG.':
+      'ИИ выбирает главный акцент, композицию и графику для 4:3 и 9:16. Фото, логотип, маркировку и данные добавляет PromoEditor. PNG, JPEG и SVG.':
       'Недоступно: на сервере не подключён OpenAI. Выберите бесплатный вариант.';
     refreshGenerationMode();
   }
@@ -299,7 +302,7 @@
       ?(ai
         ?'Экспериментальные AI-концепции: параметры и стоимость указаны в разделе «Дополнительно».'
         :hybrid
-          ?'ИИ создаёт оформление. Фото и логотип берём из ваших файлов. Место для наклейки на борту можно выбрать при проверке.'
+          ?'ИИ оформляет весь плакат и выделяет один из ваших тезисов или модель. Фото и логотип берём из ваших файлов. Разметку борта можно проверить до оплаты.'
           :paidInTemplate
             ?'AI генерирует два фона по обычному шаблону — 2 платных запроса, без AI-арт-директора.'
             :'Без AI: бесплатная сборка по локальному шаблону.')
@@ -661,6 +664,7 @@
         ?'Проверена целостность исходных слоёв в обоих SVG. '+
           (latest.protection?.placement?.variant==='A'?'Вариант A · номер '+latest.protection.placement.number+' и логотип из предпросмотра. ':latest.protection?.placement?'Наклейка размещена в подтверждённой области. ':'Маркировка на фото сохранена. ')+
           (latest.protection?.adjusted_layouts?.length?'Размещение адаптировано под объём текста. ':'')+
+          (latest.protection?.formats?.['4x3']?.copy_verified&&latest.protection?.formats?.['9x16']?.copy_verified?'Текст обоих SVG совпадает с утверждёнными полями. ':'')+
           'Проверьте фон, контуры и читаемость обоих плакатов перед публикацией.'
         :rasterOnly
         ?'AI создал весь художественный дизайн и текст. Габариты — текстом, оригинал чертежа сохранён отдельно. ОБЯЗАТЕЛЬНО сверьте растр с approved_copy.json и оригиналами. Не публикуйте без ручного утверждения.'
@@ -1151,7 +1155,7 @@
     clearError();
     const button=$('approved-preset-btn');
     const before=JSON.stringify(formBrief());
-    if(briefReview.hasEdits()&&!window.confirm('Заменить введённые данные примером ZubrTrail 500? Файлы и выбранный режим сохранятся.'))return;
+    if(briefReview.hasEdits()&&!window.confirm('Заменить введённые данные примером ZUBRtrail 500? Файлы и выбранный режим сохранятся.'))return;
     button.disabled=true;
     isDemoLoading=true;
     try{
@@ -1173,12 +1177,12 @@
       $('use-demo').checked=false;
       $('advanced-settings').open=false;
       $('brief-data-hint').hidden=false;
-      $('brief-data-hint').textContent='Поля заполнены из примера ZubrTrail 500. Сверьте цену, условия рейсов и телефоны со своими данными.';
+      briefReview.brandText($('brief-data-hint'),'Поля заполнены из примера ZUBRtrail 500. Сверьте цену, условия рейсов и телефоны со своими данными.');
       hasDemo=false;
       latest=null;$('download-panel').hidden=true;
       markPromptStale();
       updateAi();updateFileLabels();updateRoi();refreshStyle();
-      setStatus('Эталон ZubrTrail 500 загружен',
+      setStatus('Эталон ZUBRtrail 500 загружен',
         'Цена, ТТХ и контакты заполнены; ранее загруженные фото и чертёж сохранены.');
       $('model').scrollIntoView({behavior:'smooth',block:'center'});
     }catch(error){showError(error.message||'Не удалось загрузить утверждённый эталон.');}

@@ -57,6 +57,7 @@ from .editable_export import build_promo_prompt, create_editable_svg, rasterize_
 from .ai_layout import generate_concepts, STYLES, GOALS
 from .ai_concept_renderer import render_ai_concept_svg
 from .approved_presets import approved_zubrtrail_500
+from . import monolit
 from .hybrid_art_director import art_directed_layout
 from .ai_full_artwork_service import generate_complete_artworks, VERSION as FULL_ARTWORK_VERSION
 from .ai_full_poster import render_ai_full_poster_svg
@@ -111,6 +112,7 @@ FILES.update({f'ai_template_{fmt}.png' for fmt in ('4x3','9x16')})
 JOB_ID=re.compile(r'^[a-f0-9]{32}$')
 
 app=FastAPI(title='Promo Studio',description='Генератор рекламной инфографики 4:3 и 9:16 на основе OpenAI API',version='1.0.0')
+app.mount('/static/fonts/monolit',StaticFiles(directory=str(monolit.DIRECTORY)),name='monolit')
 app.mount('/static',StaticFiles(directory=str(STATIC)),name='static')
 
 @app.middleware('http')
@@ -187,7 +189,7 @@ def demo():
 @app.get('/api/presets/zubrtrail-500')
 def approved_zubrtrail_preset():
     return {'brief':approved_zubrtrail_500(),
-            'source':'Утверждённый рекламный эталон ZubrTrail 500 от 18.11.2026',
+            'source':'Утверждённый рекламный эталон ZUBRtrail 500 от 18.11.2026',
             'notice':'Загрузите оригинальные фотографии, логотип и чертёж самостоятельно.'}
 
 
@@ -261,7 +263,7 @@ def _normalize(data):
     r=data.get('roi') or {};clean['roi']={}
     for k in ['extra_payload','distance','rate','trips','years','baseline_price']:
         clean['roi'][k]=str(r.get(k,0)).strip()[:30] if isinstance(r,dict) else '0'
-    return clean
+    return monolit.canonical_brief(clean)
 
 
 async def _asset_groups(form):
@@ -519,6 +521,9 @@ def _generate_sync(brief,hero_raw,detail_raw,logo_raw,drawing_raw,references,
             'JPEG/PNG получены из тех же SVG, поэтому компоновка совпадает.\n'
             'Проверьте тексты и цифры перед публикацией.\n'
         )
+        if monolit.branded(brief):
+            readme = readme.replace('установите или замените DejaVu Sans',
+                                    'установите Roboto Slab Black и Merriweather Regular из папки fonts')
         (folder/'CORELDRAW_README.txt').write_text(readme,encoding='utf-8')
         names=[
             'poster_4x3.png','poster_9x16.png',
@@ -532,6 +537,8 @@ def _generate_sync(brief,hero_raw,detail_raw,logo_raw,drawing_raw,references,
 
         with zipfile.ZipFile(folder/'promo_kit.zip','w',
                             compression=zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
+            if monolit.branded(brief):
+                monolit.bundle(archive)
             for filename in names:
                 archive.write(folder/filename,arcname=filename)
             # Preserve the *exact* selected uploaded photos alongside the
@@ -1553,7 +1560,7 @@ async def _generate_from_form(form, progress=None, on_ready=None):
     if mode=='protected' or studio:
         # The browser submits the normalized brief it actually displayed.
         # Reject payloads that would otherwise be silently truncated here.
-        submitted=json.loads(raw)
+        submitted=monolit.canonical_brief(json.loads(raw))
         for key in ('model','category','brand','slogan','price','currency','benefits',
                     'specs','dimensions','hero_claims','proof_points','phones'):
             if key in submitted and submitted[key]!=brief[key]:

@@ -56,9 +56,9 @@ def main():
         assert page.locator(".preset-shortcut").is_visible()
         page.locator("#approved-preset-btn").click()
         page.wait_for_function(
-            "() => document.querySelector('#model').value === 'ZubrTrail 500'"
+            "() => document.querySelector('#model').value === 'ZUBRtrail 500'"
         )
-        assert "примера ZubrTrail 500" in page.locator("#brief-data-hint").inner_text()
+        assert "примера ZUBRtrail 500" in page.locator("#brief-data-hint").inner_text()
         assert page.locator("label[for=price] .field-source").inner_text() == "Из примера"
         page.locator("#pro-workspace > summary").click()
         page.locator("#advanced-settings > summary").click()
@@ -82,7 +82,7 @@ def main():
         preview.wait_for()
         page.locator("#review-jumps").get_by_text("Цена и контакты").click()
         price = preview.locator(".review-line").filter(has_text="6 527 000 ₽ с НДС")
-        assert price.locator(".review-origin").inner_text() == "Пример ZubrTrail 500"
+        assert price.locator(".review-origin").inner_text() == "Пример ZUBRtrail 500"
         assert "0 платных" in page.locator("#review-cost").inner_text()
         preview.screenshot(path=OUTPUT / "06-review-sources.png", animations="disabled")
         page.locator("#review-jumps").get_by_text("Выгода").click()
@@ -139,7 +139,7 @@ def main():
         "PromoEditor — проверка интерфейса в Chromium\n"
         "01 - полная стартовая страница, desktop\n"
         "02 - основная форма, desktop\n"
-        "03 - подтверждённые характеристики ZubrTrail 500\n"
+        "03 - подтверждённые характеристики ZUBRtrail 500\n"
         "04 - мобильный вид 390px\n"
         "05 - основной AI-постер: ТОЛЬКО визуальная имитация ключа, "
         "без API-генерации и платежей\n"

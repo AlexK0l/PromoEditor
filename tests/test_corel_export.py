@@ -27,7 +27,7 @@ def test_free_prompt_from_submitted_brief_without_key(monkeypatch):
     assert r.status_code==200,r.text
     data=r.json()
     assert data['ai_required'] is False
-    assert 'ZubrTrail 500' in data['prompt']
+    assert 'ZUBRtrail 500' in data['prompt']
     assert 'Основные' not in data['prompt'] or 'Технические' in data['prompt']
     assert 'CorelDRAW' in data['prompt'] and 'JPEG' in data['prompt']
     assert client.post('/api/prompt',json={'model':''}).status_code==400
@@ -61,7 +61,7 @@ def test_generate_png_jpeg_corel_svg_and_prompt_zip(monkeypatch):
         images=root.findall('.//s:image',NS)
         assert len(texts)>15
         assert images
-        assert any('ZubrTrail' in ''.join(x.itertext()) for x in texts)
+        assert any('ZUBRtrail' in ''.join(x.itertext()) for x in texts)
         assert all(i.attrib[XLINK].startswith('data:image/png;base64,') for i in images)
         assert len(root.findall('s:g',NS))>=10
         png_from_svg,_=rasterize_svg(svg)
@@ -71,6 +71,8 @@ def test_generate_png_jpeg_corel_svg_and_prompt_zip(monkeypatch):
            'corel_4x3.svg','corel_9x16.svg',
            'promo_prompt.txt','brief.json','asset_selection.json','CORELDRAW_README.txt'}
     archive=zipfile.ZipFile(io.BytesIO(client.get(result['zip']).content))
+    names.update({'fonts/RobotoSlab-Black.ttf','fonts/RobotoSlab-LICENSE.txt',
+                  'fonts/Merriweather-Regular.ttf','fonts/Merriweather-OFL.txt'})
     assert set(archive.namelist())==names
     assert archive.read('promo_prompt.txt').decode('utf-8')==prompt
     assert client.get(result['prompt_file']).status_code==200

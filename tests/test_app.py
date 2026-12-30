@@ -24,7 +24,7 @@ def test_config_and_demo():
     assert c['formats'][0]['size']==[1440,1080]
     assert c['formats'][1]['size']==[1080,1920]
     d=client.get('/api/demo').json()
-    assert d['brief']['model']=='ZubrTrail 500'
+    assert d['brief']['model']=='ZUBRtrail 500'
     assert client.get(d['reference_4x3']).status_code == 200
     assert client.get(d['reference_9x16']).status_code == 200
 

@@ -10,7 +10,7 @@ import zipfile
 
 from PIL import Image
 
-from . import protected_render as renderer
+from . import campaign_render, monolit, protected_render as renderer
 from .ai_exact_copy_template import _rasterize_in_worker
 from .ai_full_artwork_service import generate_complete_artworks
 from .ai_native_art_direction import approved_full_copy
@@ -36,12 +36,13 @@ def generate(storage: Path, brief, photo, logo, drawing, reference, report, orig
     stage("Проверяем исходники, область логотипа и вместимость обоих форматов")
     if not photo or not brief.get("model"):
         raise ValueError("Укажите модель и выберите исходное фото.")
+    brief = monolit.canonical_brief(brief)
     copy = approved_full_copy(brief)
     if brief["show_roi"] and not copy["verified_economic_scenario"]:
         raise ValueError("Проверьте параметры расчёта выгоды.")
     sources = prepare(photo, logo, placement)
-    renderer.preflight(copy, sources)
     if studio:
+        renderer.preflight(copy, sources)
         if not sources.number or verify:
             raise ValueError("Для локального варианта A подтвердите маркировку и отключите AI-сверку.")
         stage("Собираем студийное оформление без OpenAI")
@@ -50,27 +51,32 @@ def generate(storage: Path, brief, photo, logo, drawing, reference, report, orig
                             "accent": brief.get("accent") or "#D7122A"},
                 "layouts": {fmt: renderer._roomy_layout(fmt) for fmt in renderer.SIZES}}
         adjusted = []
+        plan = renderer.arrange_panels(plan, copy, sources)
         artwork = {fmt: Image.new("RGB", size, "#D6E4EC") for fmt, size in renderer.SIZES.items()}
     else:
-        plan_input = {**brief, "_protected": 1, "_variation": variation,
+        campaign_render.preflight(copy, sources)
+        plan_input = {**brief, "_protected": "campaign-v3", "_variation": variation,
                       "_logo_ratio": sources.logo.width/sources.logo.height if sources.logo else None}
-        stage("OpenAI подбирает композицию, свет и палитру по выбранному ракурсу")
+        stage("OpenAI проектирует оба плаката и выбирает главный акцент из ваших тезисов")
         def repairs(candidate):
-            return len(renderer.fit_layout(candidate, brief, copy, sources)[1])
+            try:
+                return len(campaign_render.fit_layout(candidate, copy, sources)[1])
+            except ValueError:
+                return 3
 
         proposal = art_directed_layout(plan_input, photo, reference,
                                        before_request=lambda: check_paid_capacity("image", 2),
                                        assess_layout=repairs)
-        plan, adjusted = renderer.fit_layout(proposal, brief, copy, sources)
+        plan, adjusted = campaign_render.fit_layout(proposal, copy, sources)
+        if monolit.branded(brief):
+            plan = {key: monolit.spelling(value) if isinstance(value, str) else value
+                    for key, value in plan.items()}
         # No user files or free-form user directions go to Images. The only image
         # endpoint in this flow is images.generate with a text-only art brief.
-        art_input = {**brief, "design_actions": "", "design_notes": (
-            "Match light and ground perspective to the art direction. Leave the product stage "
-            "empty including any cast shadow. The compositor supplies the actual shadow."
-        )}
+        art_input = {**brief, "_protected": True, "design_actions": "", "design_notes": ""}
         cache = _default_visual_cache(
             plan_input, True, [raw for raw in (photo, reference) if raw], model, quality,
-            "protected-art-v1", json.dumps(plan, ensure_ascii=False, sort_keys=True))
+            "protected-landscape-v4", json.dumps(plan, ensure_ascii=False, sort_keys=True))
         stage("OpenAI Images создаёт оформление 4:3 и 9:16 без техники, надписей и логотипов")
         artwork = generate_complete_artworks(art_input, plan, model=model, quality=quality,
                                              cache_dir=cache, consume_cache=False)
@@ -110,6 +116,8 @@ def generate(storage: Path, brief, photo, logo, drawing, reference, report, orig
             (folder/"marked_product.png").write_bytes(png(sources.composite()))
         files = list(folder.iterdir())
         with zipfile.ZipFile(folder/"ai_posters.zip", "w") as archive:
+            if any(info.get("typography") == "monolit" for info in audit["formats"].values()):
+                monolit.bundle(archive)
             for path in files:
                 archive.write(path, path.name, compress_type=(
                     zipfile.ZIP_DEFLATED if path.suffix == ".svg" else zipfile.ZIP_STORED))

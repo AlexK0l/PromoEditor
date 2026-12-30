@@ -78,7 +78,10 @@ def _trust_and_finance(scene,brief,proof,x,y,w,h,accent):
             if node is not None:
                 # All four metrics share the same typographic baseline, even
                 # if a longer amount needs a 1px smaller fitted font.
-                node.set("y",str(round(y+h*.41+48,2)))
+                baseline = str(round(y+h*.41+48,2))
+                node.set("y",baseline)
+                if len(node) and "y" in node[0].attrib:
+                    node[0].set("y",baseline)
 
 
 def _premium_footer(scene,brief,accent):
@@ -146,7 +149,7 @@ def create_pro_campaign_svg(brief,key,hero=None,detail=None,logo=None,
         return v3.create_pro_campaign_svg(
             brief,key,hero=hero,detail=detail,logo=logo,drawing=drawing,
             backdrop=backdrop,ai_product=ai_product)
-    scene=Scene(key,brief.get("accent"),"industrial")
+    scene=Scene(key,brief.get("accent"),"industrial",brief=brief)
     accent=scene.accent
     _tint(scene,accent)
     scene.rect("decor",0,0,scene.w,scene.h,"#FCFCFD",ident="pro4-paper")

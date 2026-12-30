@@ -1,4 +1,4 @@
-"""Reference-pro ZUBR TRAIL advert, based on customer-approved 4:3 / 9:16 samples.
+"""Reference-pro ZUBRtrail advert, based on customer-approved 4:3 / 9:16 samples.
 
 This is a factual, information-rich PROMOTIONAL POSTER, not a sparse photo
 with mismatched text boxes. Both formats contain the customer's real logo,

@@ -2,10 +2,30 @@
 (() => {
   'use strict';
   const $=id=>document.getElementById(id);
+  // Match the wordmark in Monolit without treating submitted text as HTML.
+  const namePattern=/(?<![\p{L}\p{N}_@./\\])zubr[ \t\u00a0\u202f-]*trail(?=\d|[^\p{L}\p{N}_@/\\]|$)(?!\.[\p{L}\p{N}_])/giu;
+  const copyFields=new Set(['brand','model','category','slogan','specs','dimensions','claims','benefits','proof-points','design-notes','design-actions']);
+  const spelling=(id,value)=>copyFields.has(id)&&typeof value==='string'?value.replace(namePattern,'ZUBRtrail'):value;
+  function brandText(node,text){
+    node.textContent='';
+    String(text).split('ZUBRtrail').forEach((part,index)=>{
+      if(index){
+        const name=document.createElement('span'),prefix=document.createElement('b');
+        name.className='zt-name';
+        prefix.textContent='ZUBR';
+        name.append(prefix,'trail');
+        node.append(name);
+      }
+      node.append(part);
+    });
+  }
+  const presetButton=$('approved-preset-btn');
+  brandText(presetButton,presetButton.textContent);
   const el=(tag,cls='',text='')=>{
     const node=document.createElement(tag);
     if(cls)node.className=cls;
-    node.textContent=text;
+    if(typeof text==='string'&&text.includes('ZUBRtrail'))brandText(node,text);
+    else node.textContent=text;
     return node;
   };
   const button=(label,action)=>{
@@ -24,7 +44,7 @@
   document.querySelectorAll('[data-jump]').forEach(node=>
     node.addEventListener('click',()=>jump(node.dataset.jump)));
 
-  const preset='Пример ZubrTrail 500', manual='Вручную', initial='По умолчанию';
+  const preset='Пример ZUBRtrail 500', manual='Вручную', initial='По умолчанию';
   const ai='Предложение ИИ · проверьте', calculated='Рассчитано';
   const economics=['extra-payload','distance','rate','trips','years','baseline-price'];
   const lists=['claims','benefits','phones','proof-points','specs','dimensions','extract-result'];
@@ -123,7 +143,10 @@
   ids.forEach(id=>{
     const edited=()=>{track(id);refreshEconomics();};
     $(id).addEventListener('input',edited);
-    $(id).addEventListener('change',edited);
+    $(id).addEventListener('change',()=>{
+      if(copyFields.has(id))$(id).value=spelling(id,$(id).value);
+      edited();
+    });
   });
   function validate(brief,hybrid){
     for(const id of ['model','brand','category','slogan']){
@@ -222,6 +245,7 @@
   function line(block,label,value,origin){
     const row=el('div','review-line');
     const valueNode=el('span','review-value',value);
+    if(label==='Модель')valueNode.classList.add('review-model');
     if(label)valueNode.prepend(el('small','',label));
     const badge=el('small','review-origin',origin);
     if(origin===calculated)badge.classList.add('is-calc');
@@ -240,7 +264,7 @@
     title.append(enabled,el('strong','','Добавить логотип на борт в обоих форматах'));
     if(variantA){
       enabled.checked=true;
-      panel.append(el('strong','','Вариант A · номер у площадки, знак над осями'));
+      panel.append(el('strong','','Вариант A · номер у передней площадки, логотип на борту'));
     }else panel.append(title,el('p','review-note','Без наклейки логотип будет только в шапке, исходные надписи на фото сохранятся. Если в файле логотипа есть фон, он попадёт на наклейку.'));
     const controls=el('div','decal-controls');
     const canvas=el('canvas');
@@ -271,16 +295,20 @@
       group.append(el('span','',title),input);
       return group;
     };
-    angle.append(new Option('Отметить вручную','manual'),new Option('ZubrTrail · спереди','front'),
-      new Option('ZubrTrail · сзади','rear'));
+    angle.append(new Option('Отметить вручную','manual'),new Option('ZUBRtrail · спереди','front'),
+      new Option('ZUBRtrail · сзади','rear'));
     front.append(new Option('Слева','left'),new Option('Справа','right'));
     const numberHint=el('small');
     const numberField=field('Номер на борту',number);
     numberField.append(numberHint);
     const boxControls={};
+    // Measured along the physical panel from the front platform. The server
+    // projects this same position for either camera side.
+    const axleX=74.1,rearX=85;
+    const defaultX=[brief.brand,brief.model].some(text=>text?.match(namePattern))?rearX:axleX;
     const adjustments=el('details','side-a-adjust');
     adjustments.append(el('summary','','Положение и размер маркировки'));
-    for(const [key,name,defaults] of [['number_box','Номер',[.164,.513,1]],['logo_box','Логотип',[.741,.481,1]]]){
+    for(const [key,name,defaults] of [['number_box','Номер',[.164,.513,1]],['logo_box','Логотип',[defaultX/100,.481,1]]]){
       const group=el('div','side-a-options');
       boxControls[key]=defaults.map((initial,i)=>{
         const input=el('input');
@@ -303,10 +331,20 @@
       });
     }
     setBoxes();
+    const position=el('select');
+    position.id='side-logo-position';
+    const customPosition=new Option('Вручную','manual');
+    customPosition.disabled=true;
+    position.append(new Option('Над осями',String(axleX)),new Option('У заднего края',String(rearX)),customPosition);
+    position.onchange=()=>{
+      const {input}=boxControls.logo_box[0];
+      input.value=position.value;
+      input.oninput();
+    };
     adjustments.append(button('Сбросить размеры и положение',()=>{setBoxes();invalidate();}));
     options.append(numberField,field('Передняя площадка',front),field('Разметка борта',angle));
     const guide=el('p','review-note',variantA?
-      'Для двух исходных фото ZubrTrail выберите готовую разметку. Для другого снимка отметьте углы всего борта от верхнего левого по часовой стрелке. Углы можно перетаскивать.':
+      'Для двух исходных фото ZUBRtrail выберите готовую разметку. Для другого снимка отметьте углы всего борта от верхнего левого по часовой стрелке. Углы можно перетаскивать.':
       'Отметьте четыре угла по часовой стрелке, начиная с левого верхнего. Выбирайте ровную панель без рёбер, петель и колёс. Затем проверьте наклейку.');
     const preview=el('img');
     preview.alt='Наклейка на исходном фото, одинаковая для обоих форматов';
@@ -335,7 +373,7 @@
         await preview.decode();
         if(ticket!==version||!dialog.open||!panel.isConnected)return;
         approvedPlacement={...request,preview:previewId};
-        lastDecal={photo,logo,...request,points:points.slice(),model:brief.model,angle:angle.value};
+        lastDecal={photo,logo,...request,points:points.slice(),model:brief.model,angle:angle.value,defaultX};
         busy=false;
         refresh();
         preview.scrollIntoView({block:'center'});
@@ -351,7 +389,7 @@
     const reset=button('Заново',()=>{points=[];angle.value='manual';invalidate();});
     const toolbar=el('div','decal-toolbar');
     toolbar.append(undo,reset,check);
-    if(variantA)controls.append(options,guide,canvas,adjustments);
+    if(variantA)controls.append(options,guide,canvas,field('Логотип на борту',position),adjustments);
     else controls.append(guide,canvas,label);
     controls.append(toolbar,status,preview);
     panel.append(controls);
@@ -381,6 +419,11 @@
     }
     function refresh(){
       controls.hidden=!enabled.checked;
+      if(variantA){
+        const x=boxControls.logo_box[0].input.value;
+        position.value=[axleX,rearX].includes(Number(x))?x:'manual';
+        position.disabled=busy;
+      }
       confirm.disabled=enabled.checked&&!approvedPlacement;
       undo.disabled=reset.disabled=busy||!points.length;
       color.disabled=busy||!cover.checked;
@@ -443,7 +486,7 @@
       if(variantA){
         front.value=lastDecal.front;angle.value=lastDecal.angle;
         if(lastDecal.model===brief.model)number.value=lastDecal.number;
-        setBoxes(lastDecal);
+        if(lastDecal.defaultX===defaultX)setBoxes(lastDecal);
       }
       enabled.checked=true;
       points=lastDecal.points.slice();
@@ -564,12 +607,12 @@
     const description=el('div','review-about');
     description.append(el('strong','',studio?'Вариант A · студия без OpenAI':hybrid?'OpenAI · исходное фото и логотип · PNG, JPEG и SVG':paid?'Шаблон с ИИ-фоном':'Бесплатный шаблон · SVG, PNG и JPEG'),
       el('p','',studio?'Оба плаката используют выбранный ракурс, исходный логотип в шапке и маркировку на борту. Нейтральный фон и тени формируются локально.':
-        hybrid?'ИИ увидит уменьшенное фото и примеры стиля для выбора композиции. Генератор изображений получит только описание оформления. Программа добавит исходное фото, логотип, текст и расчёты отдельными слоями. Проверьте фон и результат перед публикацией.':
+        hybrid?'OpenAI выберет композицию, главный тезис, графику, расположение цены и расчётов. Для этого ИИ увидит уменьшенное фото, примеры стиля, название модели, пожелания и объём текста. Генератор изображений получит только описание сцены. PromoEditor добавит исходное фото, логотип, подтверждённую маркировку и проверит текст обоих SVG.':
         'Программа разместит фото и текст по шаблону. В каждом формате поместится часть данных. Проверьте также технический лист.'));
     if(hybrid)description.append(el('p','',variation?
       'Новый вариант запустит новые платные запросы.':'При повторе того же задания возможна экономия за счёт кэша.'));
     if(ids.some(id=>sources(id).includes(preset)))description.append(el('p','review-warning',
-      'В задании есть данные примера ZubrTrail 500. Сверьте цену, телефоны и характеристики со своими документами.'));
+      'В задании есть данные примера ZUBRtrail 500. Сверьте цену, телефоны и характеристики со своими документами.'));
     body.append(description);
     materials(hybrid||studio,report,demo,brief,variantA,studio);
     copySections(brief,copy,hybrid||studio,studio);
@@ -623,6 +666,6 @@
     $('review-originals').hidden=!job||submittedJob!==job;
   }
   reset();
-  window.PromoBrief={reset,track,sources,ai,preset,hasEdits,extracted,documentSource,
+  window.PromoBrief={reset,track,sources,ai,preset,hasEdits,extracted,documentSource,spelling,brandText,
     validate,review,jump,snapshot,showSnapshot,placement:()=>approvedPlacement};
 })();

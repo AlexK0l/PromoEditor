@@ -50,7 +50,7 @@ def test_no_exemplar_full_image_generator_uses_two_actual_paid_image_edits(
     prompt=images.calls[0]["prompt"]
     assert "NO EXAMPLE IMAGE WAS PROVIDED" in prompt
     assert "not a JSON plan" in prompt
-    assert "44 т" in prompt and "ZubrTrail 500" in prompt
+    assert "44 т" in prompt and "ZUBRtrail 500" in prompt
     assert "commercial" in prompt.lower()
     assert not (tmp_path/"poster_cache"/"4x3.png").exists()
 

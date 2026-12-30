@@ -196,7 +196,7 @@ def test_explicit_geometry_and_complete_finance_checklist_for_both_formats():
     assert approved_axle_count({"technical_specifications":[["Оси","4 оси"],["Количество осей","5"]]}) is None
     assert approved_axle_count({"technical_specifications":[["Оси","4 оси SAF, нагрузка 9 т"]]})==4
     checklist=mandatory_copy_direction(source)
-    assert "Модель: ZubrTrail 500" in checklist
+    assert "Модель: ZUBRtrail 500" in checklist
     assert "Категория: ПОЛУПРИЦЕП-ЗЕРНОВОЗ" in checklist
     for fmt in ("4x3","9x16"):
         prompt=ai_poster_service._prompt(brief,fmt,logo=True,drawing=True,reference=True,

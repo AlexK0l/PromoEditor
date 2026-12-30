@@ -1,4 +1,4 @@
-"""Approved user-owned reference data for the ZubrTrail 500 campaign.
+"""Approved user-owned reference data for the ZUBRtrail 500 campaign.
 
 The advertising sheet was explicitly approved on 2026-11-18. The raster/logo/
 drawing source files are not committed to a public repository: customers
@@ -9,14 +9,14 @@ from __future__ import annotations
 
 def approved_zubrtrail_500():
     return {
-        "brand": "ZUBR TRAIL",
+        "brand": "ZUBRtrail",
         "category": "ПОЛУПРИЦЕП-ЗЕРНОВОЗ",
-        "model": "ZubrTrail 500",
+        "model": "ZUBRtrail 500",
         "slogan": "Алюминиевый зерновоз, который везёт больше в каждом рейсе",
         "style": "reference_pro",
         "accent": "#E31B26",
         "design_notes": (
-            "Утверждённый референс ZUBR TRAIL: бело-серо-красно-чёрная "
+            "Утверждённый референс ZUBRtrail: бело-серо-красно-чёрная "
             "премиальная промышленная реклама, динамичные красные плашки, "
             "крупная техника и наглядный блок экономического эффекта. "
             "AI самостоятельно создаёт законченные плакаты с фотографией, типографикой, всеми проверенными исходными фактами и расчётами. Габариты — точным текстом; оригинал чертежа сохраняется отдельно, без AI-перерисовки. Не предусмотрено последующее наложение программных текстовых блоков."

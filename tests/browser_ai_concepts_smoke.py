@@ -126,7 +126,16 @@ def main():
         page.locator("#quick-ai-toggle").uncheck()
         assert page.locator("#mode-template").is_checked()
         page.locator("#approved-preset-btn").click()
-        page.wait_for_function("document.getElementById('model').value === 'ZubrTrail 500'")
+        page.wait_for_function("document.getElementById('model').value === 'ZUBRtrail 500'")
+        page.evaluate("() => document.fonts.ready")
+        assert page.evaluate("""() => ['Roboto Slab','Merriweather'].every(
+          name=>Array.from(document.fonts).some(f=>f.family===name&&f.status==='loaded'))""")
+        assert page.locator("#brand").input_value() == "ZUBRtrail"
+        page.locator("#model").fill("ZubrTrail 500")
+        page.locator("#brand").fill("ZUBR TRAIL")
+        page.locator("#brand").blur()
+        assert page.locator("#model").input_value() == "ZUBRtrail 500"
+        assert page.locator("#brand").input_value() == "ZUBRtrail"
         assert not page.locator("#quick-ai-toggle").is_checked()
         assert not page.locator("#use-openai").is_checked()
         page.locator("#quick-ai-toggle").check()
@@ -161,6 +170,22 @@ def main():
         assert page.locator("#side-number").input_value() == "500"
         assert page.locator("#confirm-generation").is_disabled()
         page.locator("#side-angle").select_option("front")
+        page.locator("#decal-preview").click()
+        page.locator(".decal-panel img").wait_for()
+        assert page.locator("#confirm-generation").is_enabled()
+        position = page.locator("#side-logo-position")
+        # The approved brand remains ZUBRtrail even with a custom model.
+        assert position.input_value() == "85"
+        assert page.locator("#logo_box-0").input_value() == "85"
+        position.select_option(label="Над осями")
+        assert page.locator("#logo_box-0").input_value() == "74.1"
+        assert page.locator("#number_box-0").input_value() == "16.4"
+        assert page.locator("#confirm-generation").is_disabled()
+        assert page.locator(".decal-panel img").is_hidden()
+        page.locator(".side-a-adjust summary").click()
+        page.get_by_role("button", name="Сбросить размеры и положение").click()
+        assert position.input_value() == "85"
+        page.locator(".side-a-adjust summary").click()
         page.locator("#decal-preview").click()
         page.locator(".decal-panel img").wait_for()
         assert page.locator("#confirm-generation").is_enabled()

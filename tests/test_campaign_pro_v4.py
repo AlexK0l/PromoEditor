@@ -257,7 +257,7 @@ def test_pro6_full_original_data_survives_when_drawing_is_present():
 
 
 def test_dimension_labels_do_not_overlap_values():
-    from app.editable_export import _font
+    from app import monolit
     data={**default_brief(),"style":"reference_pro"}
     root=ET.fromstring(create_editable_svg(
         data,"4x3",drawing=_two_projection_sheet()))
@@ -267,9 +267,9 @@ def test_dimension_labels_do_not_overlap_values():
     for label,value in zip(names,values):
         rendered_label="".join(label.itertext())
         rendered_value="".join(value.itertext())
-        label_font=_font(round(float(label.get("font-size"))),True)
-        value_font=_font(round(float(value.get("font-size"))),True)
-        # Check true glyph advance in the renderer's own DejaVu typeface.
+        assert label.get("font-family")==value.get("font-family")==monolit.DISPLAY
+        label_font=monolit.face(label.get("font-family"),int(label.get("font-size")))
+        value_font=monolit.face(value.get("font-family"),int(value.get("font-size")))
         label_right=float(label.get("x"))+label_font.getlength(rendered_label)
         value_start=float(value.get("x"))
         value_right=value_start+value_font.getlength(rendered_value)
