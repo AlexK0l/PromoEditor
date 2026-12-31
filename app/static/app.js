@@ -654,13 +654,14 @@
       $('individual-downloads').querySelector('summary').textContent=rasterOnly
         ?'Скачать отдельные PNG или JPEG'
         :'Скачать отдельные PNG, JPEG или SVG';
-      document.querySelector('.prompt-download-note').textContent=protectedMode
-        ?'В ZIP оба плаката в PNG, JPEG и редактируемом SVG, исходники, проверенные данные и отчёт о слоях protection.json.'
-        :rasterOnly
+      const svgGuide='В ZIP по две версии каждого плаката. Откройте curves_*.svg для печати без установки шрифтов или corel_*.svg для правки текста. ';
+      document.querySelector('.prompt-download-note').textContent=rasterOnly
         ?'ZIP содержит PNG/JPEG без обрезки, исходные AI-растры без полей, approved_copy.json, export_geometry.json, poster_review.json, оригинал чертежа при наличии и исходные фото. Текст растра не редактируется, SVG нет.'
-        :(showTechnical
-          ?'ZIP содержит оба плаката С ОРИГИНАЛЬНЫМ ЧЕРТЕЖОМ и ключевыми ТТХ, а также дополнительный редактируемый лист со всеми характеристиками.'
-          :'ZIP содержит оба AI-дизайна, точные редактируемые SVG, стилевые параметры и исходные материалы.');
+        :svgGuide+(protectedMode
+          ?'Также в архиве есть PNG, JPEG, исходники, проверенные данные и отчёт о слоях protection.json.'
+          :showTechnical
+            ?'Чертёж и характеристики сохранены в техническом листе. Версия без шрифтов — technical_sheet_curves.svg.'
+            :'В архив также входят PNG, JPEG и исходные материалы.');
       document.querySelector('.result-disclaimer').textContent=protectedMode
         ?'Проверена целостность исходных слоёв в обоих SVG. '+
           (latest.protection?.placement?.variant==='A'?'Вариант A · номер '+latest.protection.placement.number+' и логотип из предпросмотра. ':latest.protection?.placement?'Наклейка размещена в подтверждённой области. ':'Маркировка на фото сохранена. ')+

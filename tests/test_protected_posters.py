@@ -38,6 +38,23 @@ def logo():
     return assets.png(im)
 
 
+def assert_curves(xml, archive, fmt):
+    svg = archive.read(f"curves_{fmt}.svg")
+    assert b"@font-face" not in svg and b"font-family" not in svg
+    curves = ET.fromstring(svg)
+    assert curves.get("viewBox") == xml.get("viewBox")
+    assert not list(curves.iter(f"{{{NS}}}text"))
+    assert not list(curves.iter(f"{{{NS}}}tspan"))
+    labels = [el for el in curves.iter() if el.get("aria-label") is not None]
+    original = list(xml.iter(f"{{{NS}}}text"))
+    assert [(el.get("id"), el.get("aria-label")) for el in labels] == [
+        (el.get("id"), monolit.field_text(el)) for el in original]
+    assert all(any(p.get("d") for p in el.iter(f"{{{NS}}}path")) for el in labels)
+    for tag in ("image", "rect", "polygon"):
+        assert [node.attrib for node in curves.iter(f"{{{NS}}}{tag}")] == [
+            node.attrib for node in xml.iter(f"{{{NS}}}{tag}")]
+
+
 def assert_monolit(xml, archive):
     assert xml.get(monolit.MARKER) == "monolit"
     assert not any(node.get("id", "").startswith("brand-paper") for node in xml.iter())
@@ -357,6 +374,7 @@ def test_api_is_art_only_exact_files_and_all_facts_survive_in_both_formats(
         for fmt, size in SIZES.items():
             xml = ET.fromstring(archive.read(f"corel_{fmt}.svg"))
             assert_monolit(xml, archive)
+            assert_curves(xml, archive, fmt)
             info = audit["formats"][fmt]
             assert info["min_text_px"] >= 16
             assert info["copy_verified"] and info["design"] == "campaign"
@@ -494,6 +512,7 @@ def test_a_studio_end_to_end_without_models(isolated, monkeypatch, tmp_path):
         for fmt, size in SIZES.items():
             assert Image.open(io.BytesIO(archive.read("ai_poster_"+fmt+".png"))).size == size
             xml = ET.fromstring(archive.read("corel_"+fmt+".svg"))
+            assert_curves(xml, archive, fmt)
             assert_monolit(xml, archive)
             layers = {el.get("id").rsplit("-", 1)[0]: base64.b64decode(el.get(f"{{{XLINK}}}href").split(",")[1])
                       for el in xml.iter(f"{{{NS}}}image")}

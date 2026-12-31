@@ -71,6 +71,7 @@ def test_paid_art_is_reused_verbatim_with_integrated_vector_technical_copy(
             z.writestr("ai_template_"+fmt+".png",source)
             z.writestr("ai_poster_"+fmt+".png",b"old bad raster")
             z.writestr("corel_"+fmt+".svg",b"old bad SVG")
+            z.writestr("curves_"+fmt+".svg",b"stale curves")
     recompose(orig,rebuilt)
     assert orig.is_file() and rebuilt.is_file()
     with zipfile.ZipFile(orig) as z:
@@ -83,6 +84,9 @@ def test_paid_art_is_reused_verbatim_with_integrated_vector_technical_copy(
             assert z.read("ai_poster_"+fmt+".png").startswith(
                 bytes([137,80,78,71]))
             root=ET.fromstring(z.read("corel_"+fmt+".svg"))
+            assert z.namelist().count("curves_"+fmt+".svg")==1
+            curves=ET.fromstring(z.read("curves_"+fmt+".svg"))
+            assert curves.findall(".//{*}path") and not curves.findall(".//{*}text")
             assert len([node for node in root.iter()
                         if node.get("data-source")
                         =="original-customer-drawing"])==1

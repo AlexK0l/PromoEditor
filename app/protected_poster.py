@@ -10,7 +10,7 @@ import zipfile
 
 from PIL import Image
 
-from . import campaign_render, monolit, protected_render as renderer
+from . import campaign_render, monolit, protected_render as renderer, svg_outlines
 from .ai_exact_copy_template import _rasterize_in_worker
 from .ai_full_artwork_service import generate_complete_artworks
 from .ai_native_art_direction import approved_full_copy
@@ -116,6 +116,7 @@ def generate(storage: Path, brief, photo, logo, drawing, reference, report, orig
             (folder/"marked_product.png").write_bytes(png(sources.composite()))
         files = list(folder.iterdir())
         with zipfile.ZipFile(folder/"ai_posters.zip", "w") as archive:
+            svg_outlines.add_to_zip(archive, folder)
             if any(info.get("typography") == "monolit" for info in audit["formats"].values()):
                 monolit.bundle(archive)
             for path in files:

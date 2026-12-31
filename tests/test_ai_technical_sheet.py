@@ -213,7 +213,7 @@ def test_main_paid_zip_includes_user_drawing_and_full_technical_sheet(
     assert result["technical_sheet"]["svg"].endswith("/technical_sheet.svg")
     folder=tmp_path/result["job_id"]
     with zipfile.ZipFile(folder/"ai_typographic_posters.zip") as z:
-        required={"technical_sheet.svg","technical_sheet.png",
+        required={"technical_sheet.svg","technical_sheet_curves.svg","technical_sheet.png",
                   "technical_sheet.jpg","originals/drawing_preview.png"}
         assert required.issubset(z.namelist())
         assert z.read("originals/drawing_preview.png")==source
@@ -222,6 +222,12 @@ def test_main_paid_zip_includes_user_drawing_and_full_technical_sheet(
         facts=[el for el in root.iter()
                if el.get("data-verified-role") in ("specs","dimensions")]
         assert len(facts)==17
+        curved=ET.fromstring(z.read("technical_sheet_curves.svg"))
+        assert not curved.findall(".//{*}text")
+        for field in facts:
+            group=curved.find(f".//{{*}}g[@id='{field.get('id')}']")
+            assert group is not None and group.findall(".//{*}path")
+            assert group.get("data-exact-copy")==field.get("data-exact-copy")
         assert len(json.loads(z.read("verified_copy.json"))["specs"])==10
         assert len(json.loads(z.read("verified_copy.json"))["dimensions"])==7
 

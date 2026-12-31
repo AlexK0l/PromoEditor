@@ -510,6 +510,8 @@ def test_main_zip_contains_exact_text_svgs_blank_ai_art_and_originals(
                          f"ai_poster_{fmt}.png",f"ai_poster_{fmt}.jpg"):
                 assert name in names,name
             root=ET.fromstring(archive.read(f"corel_{fmt}.svg"))
+            curves=ET.fromstring(archive.read(f"curves_{fmt}.svg"))
+            assert curves.findall(".//{*}path") and not curves.findall(".//{*}text")
             rows=[e for e in root.iter() if e.get("data-verified-role")]
             assert any(e.get("data-verified-role")=="model"
                        and e.get("data-exact-copy")=="ZubrTrail 500"

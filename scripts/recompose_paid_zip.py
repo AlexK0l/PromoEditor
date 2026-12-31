@@ -27,6 +27,7 @@ from app.ai_exact_copy_render import (
 from app.ai_integrated_render import integrated_copy, render_integrated_svg
 from app.ai_reference_render import reference_poster_copy, render_reference_svg
 from app.ai_exact_copy_template import _rasterize_in_worker
+from app import svg_outlines
 
 _REQUIRED = (
     "brief.json", "typography_layout.json",
@@ -34,6 +35,7 @@ _REQUIRED = (
 )
 _REPLACE = {
     "corel_4x3.svg","corel_9x16.svg",
+    "curves_4x3.svg","curves_9x16.svg",
     "ai_poster_4x3.png","ai_poster_9x16.png",
     "ai_poster_4x3.jpg","ai_poster_9x16.jpg",
     "poster_copy.json","REVIEW_BEFORE_PUBLICATION.txt",
@@ -129,6 +131,7 @@ def recompose(paid_zip: Path, destination_zip: Path) -> None:
                 raise ValueError("Уже существует промежуточный архив.")
             try:
                 with zipfile.ZipFile(temp_out,"w",compression=zipfile.ZIP_STORED) as out:
+                    svg_outlines.add_to_zip(out, work)
                     for item in original.infolist():
                         if item.is_dir() or item.filename in _REPLACE:
                             continue

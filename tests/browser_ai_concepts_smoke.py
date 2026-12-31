@@ -251,6 +251,7 @@ def main():
         assert page.locator("#refine-panel").is_hidden()
         assert "Наклейка размещена" in page.locator(".result-disclaimer").inner_text()
         assert "protection.json" in page.locator(".prompt-download-note").inner_text()
+        assert "curves_*.svg" in page.locator(".prompt-download-note").inner_text()
         assert "НЕ ДЛЯ ПУБЛИКАЦИИ" in page.locator("#poster-review-status").inner_text()
         # The old AI edits are available only on a separately imported raster.
         page.locator("#refine-import-panel summary").click()
@@ -265,6 +266,7 @@ def main():
         assert page.locator("#download-svg-9x16").is_disabled()
         assert "растр" in page.locator(".result-disclaimer").inner_text().lower()
         assert "approved_copy.json" in page.locator(".prompt-download-note").inner_text()
+        assert "curves_*.svg" not in page.locator(".prompt-download-note").inner_text()
         assert "AI-черновики" in page.locator("#download-title").inner_text()
         assert page.locator("#poster-review-status").is_visible()
         assert "расхождения" in page.locator("#poster-review-status").inner_text()

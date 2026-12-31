@@ -57,7 +57,7 @@ from .editable_export import build_promo_prompt, create_editable_svg, rasterize_
 from .ai_layout import generate_concepts, STYLES, GOALS
 from .ai_concept_renderer import render_ai_concept_svg
 from .approved_presets import approved_zubrtrail_500
-from . import monolit
+from . import monolit, svg_outlines
 from .hybrid_art_director import art_directed_layout
 from .ai_full_artwork_service import generate_complete_artworks, VERSION as FULL_ARTWORK_VERSION
 from .ai_full_poster import render_ai_full_poster_svg
@@ -509,6 +509,8 @@ def _generate_sync(brief,hero_raw,detail_raw,logo_raw,drawing_raw,references,
         (folder/'brief.json').write_text(json.dumps(briefing,ensure_ascii=False,indent=2),encoding='utf-8')
         readme=(
             'PROMOEDITOR — ИСХОДНИКИ ДЛЯ CORELDRAW\n'
+            'Для просмотра и печати без установки шрифтов откройте curves_4x3.svg или curves_9x16.svg. Буквы в этих файлах переведены в кривые.\n'
+            'Для редактирования текста используйте файлы corel_*.svg.\n'
             'Откройте corel_4x3.svg или corel_9x16.svg в CorelDRAW через Файл → Импорт/Открыть.\n'
             'При необходимости разгруппируйте SVG-объекты. Текст, фигуры, фото и логотипы — отдельные объекты.\n'
             'Сохраните импортированный файл как CDR в самой программе CorelDRAW.\n'
@@ -517,7 +519,7 @@ def _generate_sync(brief,hero_raw,detail_raw,logo_raw,drawing_raw,references,
             'Выбранные фотографии, JPG/PNG/WEBP чертёж и логотип в исходном '
             'качестве сохраняются в папке originals/ внутри ZIP. '
             'SVG содержит независимые облегчённые растровые объекты.\n'
-            'Для соответствия типографике установите или замените DejaVu Sans.\n'
+            'Для редактирования текста с исходной типографикой установите или замените DejaVu Sans.\n'
             'JPEG/PNG получены из тех же SVG, поэтому компоновка совпадает.\n'
             'Проверьте тексты и цифры перед публикацией.\n'
         )
@@ -537,6 +539,7 @@ def _generate_sync(brief,hero_raw,detail_raw,logo_raw,drawing_raw,references,
 
         with zipfile.ZipFile(folder/'promo_kit.zip','w',
                             compression=zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
+            svg_outlines.add_to_zip(archive, folder)
             if monolit.branded(brief):
                 monolit.bundle(archive)
             for filename in names:
@@ -1042,6 +1045,7 @@ def _exact_typography_posters_sync(brief, product_raw, logo_raw,
             folder/'ai_typographic_posters.zip','w',
             compression=zipfile.ZIP_DEFLATED,compresslevel=6,
         ) as archive:
+            svg_outlines.add_to_zip(archive, folder, technical_sheet=bool(technical_sheet))
             for fmt in ('4x3','9x16'):
                 for name in (
                     f'ai_poster_{fmt}.png',f'ai_poster_{fmt}.jpg',
@@ -1061,7 +1065,7 @@ def _exact_typography_posters_sync(brief, product_raw, logo_raw,
                 json.dumps(brief,ensure_ascii=False,indent=2))
             archive.writestr('REVIEW_BEFORE_PUBLICATION.txt',
                 EXACT_COPY_WARNING+'\n'+REBRAND_WARNING+'\n'
-                'SVG содержит редактируемые текстовые слои. '
+                'В corel_*.svg можно менять текст. В curves_*.svg буквы переведены в кривые для печати без установки шрифтов. '
                 'AI не исправляет содержание текстов; он выбирает '
                 'лишь гарнитуру и цвет. Перепроверьте визуально макеты.\n')
             for name,raw in (
