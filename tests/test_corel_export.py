@@ -8,6 +8,7 @@ import zipfile
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from app import svg_outlines
 from app.main import app
 from app.render import default_brief
 from app.editable_export import create_editable_svg, rasterize_svg
@@ -21,13 +22,40 @@ def payload():
     return json.dumps(default_brief(),ensure_ascii=False)
 
 
+def test_curves_keep_anchors_line_spacing_and_split_currency():
+    import cairosvg
+
+    source = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="140">
+        <g><text id="money" font-family="Roboto Slab" font-weight="900"
+          fill="#000" font-size="26" text-anchor="end" x="380" y="34">
+          <tspan x="380">500 <tspan font-family="Merriweather" font-weight="400"
+            stroke="#000" stroke-width="1">₽</tspan> с НДС</tspan>
+          <tspan x="380" dy="44">500</tspan></text>
+        <text id="model" font-family="Merriweather" font-size="25"
+          text-anchor="middle" x="200" y="126"><tspan x="200" y="122">Тест</tspan></text>
+        </g></svg>"""
+    tree = svg_outlines.outline(io.BytesIO(source.encode()))
+    money = tree.find(".//s:g[@id='money']", NS)
+    assert money.get("aria-label") == "500 ₽ с НДС 500"
+    assert len(money[0]) == 3 and money[0][1].get("stroke-width") == "1"
+    png = cairosvg.svg2png(bytestring=ET.tostring(tree.getroot()))
+    alpha = Image.open(io.BytesIO(png)).getchannel("A")
+    first, second, centered = [alpha.crop(box).getbbox() for box in
+                              ((0, 0, 400, 44), (0, 44, 400, 88), (0, 88, 400, 140))]
+    assert first[0] < second[0] and 375 <= first[2] <= 381 and 375 <= second[2] <= 381
+    # Compare the same digits on both baselines. The Д in НДС has descenders.
+    digits = alpha.crop((first[0], 0, first[0]+second[2]-second[0], 44)).getbbox()
+    assert digits[1::2] == second[1::2]
+    assert abs((centered[0] + centered[2])/2 - 200) <= 3
+
+
 def test_free_prompt_from_submitted_brief_without_key(monkeypatch):
     monkeypatch.delenv('OPENAI_API_KEY',raising=False)
     r=client.post('/api/prompt',json=default_brief())
     assert r.status_code==200,r.text
     data=r.json()
     assert data['ai_required'] is False
-    assert 'ZubrTrail 500' in data['prompt']
+    assert 'ZUBRtrail 500' in data['prompt']
     assert 'Основные' not in data['prompt'] or 'Технические' in data['prompt']
     assert 'CorelDRAW' in data['prompt'] and 'JPEG' in data['prompt']
     assert client.post('/api/prompt',json={'model':''}).status_code==400
@@ -61,7 +89,7 @@ def test_generate_png_jpeg_corel_svg_and_prompt_zip(monkeypatch):
         images=root.findall('.//s:image',NS)
         assert len(texts)>15
         assert images
-        assert any('ZubrTrail' in ''.join(x.itertext()) for x in texts)
+        assert any('ZUBRtrail' in ''.join(x.itertext()) for x in texts)
         assert all(i.attrib[XLINK].startswith('data:image/png;base64,') for i in images)
         assert len(root.findall('s:g',NS))>=10
         png_from_svg,_=rasterize_svg(svg)
@@ -69,9 +97,16 @@ def test_generate_png_jpeg_corel_svg_and_prompt_zip(monkeypatch):
     names={'poster_4x3.png','poster_9x16.png',
            'poster_4x3.jpg','poster_9x16.jpg',
            'corel_4x3.svg','corel_9x16.svg',
+           'curves_4x3.svg','curves_9x16.svg',
            'promo_prompt.txt','brief.json','asset_selection.json','CORELDRAW_README.txt'}
     archive=zipfile.ZipFile(io.BytesIO(client.get(result['zip']).content))
+    names.update({'fonts/RobotoSlab-Black.ttf','fonts/RobotoSlab-LICENSE.txt',
+                  'fonts/Merriweather-Regular.ttf','fonts/Merriweather-OFL.txt'})
     assert set(archive.namelist())==names
+    for fmt in ("4x3","9x16"):
+        curves=ET.fromstring(archive.read(f"curves_{fmt}.svg"))
+        assert not curves.findall(".//s:text",NS)
+        assert curves.findall(".//s:path",NS)
     assert archive.read('promo_prompt.txt').decode('utf-8')==prompt
     assert client.get(result['prompt_file']).status_code==200
     assert 'CorelDRAW' in archive.read('CORELDRAW_README.txt').decode('utf-8')

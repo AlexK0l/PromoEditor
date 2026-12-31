@@ -11,6 +11,7 @@ from typing import Optional
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from .image_analysis import MAX_RENDER_EDGE, rendering_copy
+from . import monolit
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 FONT_REG = ['/usr/share/fonts/opentype/inter/Inter-Regular.otf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 'C:/Windows/Fonts/arial.ttf', 'DejaVuSans.ttf']
@@ -233,11 +234,11 @@ def header(im,brief,logo,accent,mobile=False):
         img=ImageOps.contain(logo,(logo_box[2]-logo_box[0],logo_box[3]-logo_box[1]),Image.Resampling.LANCZOS)
         im.paste(img,(logo_box[0],logo_box[1]),img if img.mode=='RGBA' else None)
     else:
-        label(d,brief.get('brand','ZUBR TRAIL').upper(),(logo_box[0],logo_box[1]+19),45 if not mobile else 35,'#22252C',True)
+        label(d,monolit.spelling(brief.get('brand','ZUBRtrail').upper()),(logo_box[0],logo_box[1]+19),45 if not mobile else 35,'#22252C',True)
         d.line([(logo_box[0],logo_box[3]-8),(logo_box[2]-18,logo_box[3]-8)],fill=accent,width=9)
     d.line([(prefix_x-17,35),(prefix_x-53,118 if not mobile else 147)],fill=accent,width=5)
     fit_text(d,brief.get('category','ПОЛУПРИЦЕП-ЗЕРНОВОЗ').upper(),(prefix_x,cat_y),w-prefix_x-35,44 if not mobile else 48,size=36 if not mobile else 35,min_size=23,bold=True,max_lines=1)
-    fit_text(d,brief.get('model','ZubrTrail 500'),(prefix_x,mod_y),w-prefix_x-35,75,size=70 if not mobile else 70,min_size=40,bold=True,max_lines=1)
+    fit_text(d,brief.get('model','ZUBRtrail 500'),(prefix_x,mod_y),w-prefix_x-35,75,size=70 if not mobile else 70,min_size=40,bold=True,max_lines=1)
     if mobile:
         rounded(d,(38,175,w-38,215),12,fill=accent)
         fit_text(d,brief.get('slogan','Алюминиевый зерновоз, который везёт больше'),(56,182),w-112,33,size=22,min_size=16,bold=True,color='#FFFFFF',max_lines=1)
@@ -477,7 +478,7 @@ def image_bytes(im,format='PNG'):
 
 def default_brief():
     return {
-        'brand':'ZUBR TRAIL','category':'ПОЛУПРИЦЕП-ЗЕРНОВОЗ','model':'ZubrTrail 500',
+        'brand':'ZUBRtrail','category':'ПОЛУПРИЦЕП-ЗЕРНОВОЗ','model':'ZUBRtrail 500',
         'slogan':'Алюминиевый зерновоз, который везёт больше в каждом рейсе',
         'style':'industrial','accent':'#E31B26','design_notes':'Красно-бело-чёрная промышленная инфографика, контрастные плашки','design_actions':'',
         'hero_claims':['Легче на 2,5 т','Больше полезной нагрузки','Устойчив к коррозии','Выше доходность рейсов'],

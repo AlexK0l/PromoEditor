@@ -180,9 +180,9 @@ def test_ai_concepts_preview_and_final_preserve_approved_facts_and_originals(
         for fmt in ("4x3","9x16"):
             svg=kit.read(f"corel_{fmt}.svg")
             root=ET.fromstring(svg)
-            texts=" ".join(" ".join(n.itertext())
+            texts=" ".join(" ".join("".join(line.itertext()) for line in n)
                            for n in root.findall(".//s:text",SVG))
-            for wanted in ("ZubrTrail 500","229 998",
+            for wanted in ("ZUBRtrail 500","229 998",
                            "44 т","+375 (225) 72-01-03"):
                 assert wanted in texts,(fmt,wanted,texts[:500])
             assert len(root.findall(".//s:image",SVG))>=2
@@ -569,9 +569,9 @@ def test_three_art_directed_ai_systems_are_visually_distinct_and_editable(fmt):
         assert any(el.startswith("ai-art-system-"+mark) for el in ids)
         assert any(el.startswith("ai-"+mark+"-stage") for el in ids)
         assert any(el.startswith("original-product-photo-") for el in ids)
-        texts=" ".join(" ".join(el.itertext())
+        texts=" ".join(" ".join("".join(line.itertext()) for line in el)
                        for el in root.findall(".//s:text",SVG))
-        for required in ("ZubrTrail 500","44 т","229 998",
+        for required in ("ZUBRtrail 500","44 т","229 998",
                          "+375 (225) 72-01-03"):
             assert required in texts,(fmt,mark,required)
         png,_=rasterize_svg(svg)

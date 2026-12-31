@@ -227,7 +227,7 @@ def render_ai_full_poster_svg(brief, fmt, concept, *,
     validate_concept({key:value for key,value in concept.items()
                       if key not in ("id","layout_repair")})
     validate_renderability(concept,brief,fmt,has_drawing=drawing is not None)
-    scene=Scene(fmt,brief.get("accent"),brief.get("style"))
+    scene=Scene(fmt,brief.get("accent"),brief.get("style"),brief=brief)
     # Scene's old procedural decoration must never cover paid AI artwork.
     scene.groups["decor"].clear()
     if not isinstance(artwork,Image.Image):

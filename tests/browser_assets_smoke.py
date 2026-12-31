@@ -46,13 +46,15 @@ def main():
         assert page.locator('#style').input_value()=='reference_pro'
         page.locator('#advanced-settings > summary').click()
         assert page.locator('#advanced-settings').evaluate('(el)=>el.open')
-        page.locator('#data-facts > summary').click()
+        assert page.locator('#data-facts').evaluate('(el)=>el.open')
+        assert page.locator('#specs').is_visible()
+        assert page.locator('#dimensions').is_visible()
         page.locator('#proof-points').fill('Старый факт из другого проекта')
         page.evaluate("document.getElementById('topbar-menu').open=true")
         page.evaluate("document.getElementById('reset-btn').click()")
         page.wait_for_function(
             "document.getElementById('reset-btn').textContent==='Очистить форму'")
-        assert page.locator('#model').input_value()=='ZubrTrail 500'
+        assert page.locator('#model').input_value()=='ZUBRtrail 500'
         assert page.locator('#style').input_value()=='reference_pro'
         assert page.locator('#proof-points').input_value()==''
         assert page.locator('#use-demo').is_checked()
@@ -68,11 +70,13 @@ def main():
         upload(page,'hero','small.png',png('yellow',(360,240),15),'image/png')
         upload(page,'hero','large.png',png('red',(1320,840),10),'image/png')
         assert page.locator('#hero').evaluate('(e)=>e.files.length')==2
+        page.locator('#brief-photos button').nth(1).click()
         upload(page,'logo','brand-a.png',png('blue',(310,190),11),'image/png')
         upload(page,'logo','brand-b.png',png('green',(340,190),17),'image/png')
         assert page.locator('#logo').evaluate('(e)=>e.files.length')==2
         upload(page,'documents','facts.csv','Нагрузка;44 т\nОбъём;55 м³'.encode('utf-8'),'text/csv')
         upload(page,'references','reference.png',png('cyan',(480,315),12),'image/png')
+        assert page.locator('#brief-photos [aria-pressed=true]').get_attribute('title')=='large.png'
         page.locator('#asset-files-details > summary').click()
         assert page.locator('[data-asset-id]').count()==6
         assert page.locator('#asset-files-list img.asset-thumb').count()==5
@@ -100,6 +104,10 @@ def main():
         assert 'НЕ ИСПОЛЬЗОВАТЬ' in prompt and 'large.png' in prompt
         assert '44 т' not in page.locator('#specs').input_value()
         page.locator('#generate-btn').click()
+        page.locator('#brief-review').wait_for()
+        assert 'small.png' in page.locator('.review-gallery').inner_text()
+        assert 'large.png' not in page.locator('.review-gallery').inner_text()
+        page.locator('#confirm-generation').click()
         page.wait_for_function('!document.getElementById("download-panel").hidden',timeout=60000)
         with page.expect_download() as download_event:
             page.locator('#download-all').click()
@@ -137,7 +145,7 @@ def main():
         # it must be placed in the drawing role automatically.
         other=browser.new_page(viewport={'width':1380,'height':900})
         other.goto(BASE,wait_until='domcontentloaded')
-        other.locator('#model').fill('ZubrTrail drawing selection')
+        other.locator('#model').fill('ZUBRtrail drawing selection')
         sheet=Image.new('RGB',(1200,900),'white')
         pen=ImageDraw.Draw(sheet)
         pen.rectangle((42,22,1140,340),outline='#292929',width=3)
@@ -174,15 +182,20 @@ def main():
         other.close()
 
         # The normal route must NOT require the old manual Analyze button:
-        # one click on Create performs a free asset review and renders both SVGs.
+        # inspect the choice before confirming a free render.
         quick=browser.new_page(viewport={'width':1024,'height':780})
         quick.goto(BASE,wait_until='domcontentloaded')
         quick.locator('#model').fill('Простой тестовый товар')
         upload(quick,'hero','product.png',png('orange',(800,500),17),'image/png')
         assert 'Анализ выполнен' not in quick.locator('#assets-analysis-status').inner_text()
         quick.locator('#generate-btn').click()
+        quick.locator('#brief-review').wait_for()
+        assert '0 платных' in quick.locator('#review-cost').inner_text()
+        quick.locator('#confirm-generation').click()
         quick.wait_for_function('!document.getElementById("download-panel").hidden',timeout=60000)
         assert quick.evaluate('window.PromoAssets.isReady()')
+        assert quick.locator('#review-originals').is_visible()
+        assert 'product.png' in quick.locator('#review-snapshot').text_content()
         assert quick.locator('#asset-selection').count()==1
         assert quick.locator('#generated-previews').is_visible()
         assert quick.locator('#generated-preview-4x3').get_attribute('src').endswith('poster_4x3.png')
@@ -192,7 +205,7 @@ def main():
         assert not errors,errors
         quick.close()
 
-        # Applying the approved ZubrTrail brief AFTER uploading source photos
+        # Applying the approved ZUBRtrail brief AFTER uploading source photos
         # must not erase the user's artwork or make them re-upload it.
         preset=browser.new_page(viewport={'width':1024,'height':780})
         preset.goto(BASE,wait_until='domcontentloaded')
@@ -201,7 +214,7 @@ def main():
         assert preset.locator('.preset-shortcut').is_visible()
         preset.locator('#approved-preset-btn').click()
         preset.wait_for_function(
-            'document.getElementById("model").value==="ZubrTrail 500"')
+            'document.getElementById("model").value==="ZUBRtrail 500"')
         assert preset.locator('#hero').evaluate('(el)=>el.files.length')==1
         assert preset.locator('#hero').evaluate('(el)=>el.files[0].name')=='owned-product.png'
         assert preset.locator('#logo').evaluate('(el)=>el.files[0].name')=='owned-logo.png'
@@ -209,8 +222,44 @@ def main():
         assert preset.locator('#phones').input_value().startswith('+7 (951)')
         assert preset.evaluate('window.PromoAssets.hasFiles()')
         assert not preset.evaluate('window.PromoAssets.isReady()')
+        preset.locator('#generate-btn').click()
+        preset.locator('#brief-review').wait_for()
+        assert '3 115 550 ₽' in preset.locator('#review-content').inner_text()
+        assert 'Пример ZUBRtrail 500' in preset.locator('[data-field=model]').inner_text()
+        preset.keyboard.press('Escape')
+        preset.locator('#price').fill('6200000')
+        preset.locator('#proof-warning button').click()
+        assert '3 115 550' not in preset.locator('#proof-points').input_value()
+        assert 'полезной нагрузки' in preset.locator('#proof-points').input_value()
+        preset.locator('#generate-btn').click()
+        preset.locator('#brief-review').wait_for()
+        assert '3 442 550 ₽' in preset.locator('#review-content').inner_text()
+        assert 'Вручную' in preset.locator('[data-field=model]').inner_text()
+        preset.locator('#review-back').click()
         assert not errors,errors
         preset.close()
+
+        # Inspect is just a suggestion. The copy used for generation must
+        # retain the source of each unchanged row after a partial edit.
+        docs=browser.new_page(viewport={'width':390,'height':820})
+        docs.goto(BASE,wait_until='domcontentloaded')
+        docs.locator('#model').fill('Тест документов')
+        upload(docs,'hero','product.png',png('orange',(800,500),17),'image/png')
+        upload(docs,'documents','capacity.txt','Объём: 55 м³'.encode(),'text/plain')
+        upload(docs,'documents','weight.txt','Вес: 8 т'.encode(),'text/plain')
+        docs.locator('#inspect-btn').click()
+        docs.locator('#apply-extracted').click()
+        assert '55 м³' in docs.locator('#specs').input_value()
+        docs.locator('#specs').fill('Объём | 55 м³\nВес | 9 т')
+        docs.locator('#generate-btn').click()
+        docs.locator('#brief-review').wait_for()
+        rows=docs.locator('[data-field=specs] .review-line')
+        assert 'capacity.txt' in rows.nth(0).inner_text()
+        assert 'Вручную' in rows.nth(1).inner_text()
+        assert 'weight.txt' not in rows.nth(1).inner_text()
+        assert docs.locator('#review-content').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+        docs.locator('#review-back').click()
+        docs.close()
         browser.close()
     print('Browser multi-asset review: add, analyze, override, prompt, ZIP, remove, mobile — PASS')
 

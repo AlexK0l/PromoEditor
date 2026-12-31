@@ -48,6 +48,70 @@ def analyze(files=None,prefs=None,use_ai=False,report=None):
     return client.post('/api/analyze-assets',data=data,files=project_files() if files is None else files)
 
 
+def test_review_shows_the_actual_submitted_copy_and_economic_scenario():
+    from app.approved_presets import approved_zubrtrail_500
+    from app.ai_native_art_direction import approved_full_copy
+
+    brief = approved_zubrtrail_500()
+    response = client.post('/api/brief-review', json=brief)
+    assert response.status_code == 200
+    reviewed = response.json()
+    assert reviewed['copy'] == approved_full_copy(reviewed['brief'])
+    scenario = reviewed['copy']['verified_economic_scenario']
+    assert scenario['net_economic_effect'] == '3 115 550 ₽'
+    assert scenario['payback_years'] == '2,12'
+    brief['roi']['trips'] = ''
+    assert client.post('/api/brief-review', json=brief).status_code == 400
+    brief['show_roi'] = False
+    result = client.post('/api/brief-review', json=brief)
+    assert result.json()['copy']['verified_economic_scenario'] is None
+
+
+def test_reviewed_assets_are_pinned_without_a_paid_ranking(monkeypatch):
+    from app import main, openai_service
+
+    files = project_files()[:2] + project_files()[-1:]
+    prefs = {'reference_1': 'exclude'}
+    report = analyze(files, prefs).json()
+    primary = report['selected_assets']['primary_photo']
+    calls = []
+
+    def fake_render(brief, hero, logo, drawing, style, *args, **kwargs):
+        calls.append((kwargs['selected_source']['id'], hero, style))
+        return {'ok': True}
+
+    monkeypatch.setitem(main.RATE, 'testclient', [])
+    monkeypatch.setenv('OPENAI_API_KEY', 'test-no-network')
+    monkeypatch.setattr(main, '_full_posters_sync', fake_render)
+    monkeypatch.setattr(openai_service, 'assess_asset_images',
+                        lambda *args: pytest.fail('Repeated a paid photo ranking'))
+    data = {'payload': json.dumps(default_brief()), 'generation_mode': 'hybrid',
+            'use_openai': 'true', 'asset_preferences': json.dumps(prefs),
+            'reviewed_assets': 'true', 'asset_report': json.dumps(report)}
+    response = client.post('/api/generate', data=data, files=files)
+    assert response.status_code == 200, response.text
+    index = int(primary.split('_')[1]) - 1
+    assert calls == [(primary, files[index][1][1], None)]
+
+    # Retain identical file names and positional IDs but supply different bytes.
+    changed = list(files)
+    changed[index] = ('photos', (files[index][1][0], photo('green'), 'image/png'))
+    assert client.post('/api/generate', data=data, files=changed).status_code == 400
+    data['asset_report'] = '{}'
+    assert client.post('/api/generate', data=data, files=files).status_code == 400
+    assert len(calls) == 1
+
+
+def test_document_inspection_retains_origins_for_each_suggested_spec():
+    files = [('documents', ('one.txt', 'Объём: 55 м³'.encode(), 'text/plain')),
+             ('documents', ('two.txt', 'Грузоподъёмность: 44 т'.encode(), 'text/plain'))]
+    response = client.post('/api/inspect', files=files)
+    assert response.status_code == 200, response.text
+    first, second = response.json()['files']
+    assert first['file'] == 'one.txt' and first['specs'] == [['Объём', '55 м³']]
+    assert second['file'] == 'two.txt' and second['specs'] == [['Грузоподъёмность', '44 т']]
+
+
 def generate(files=None,prefs=None,report=None):
     data={'payload':json.dumps(default_brief(),ensure_ascii=False),
           'asset_preferences':json.dumps(prefs or {}),

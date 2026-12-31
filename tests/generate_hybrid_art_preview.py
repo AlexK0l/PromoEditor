@@ -7,13 +7,15 @@ The output uses the actual production SVG composer with approved facts.
 from __future__ import annotations
 
 from pathlib import Path
+import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageDraw
 
+from app import monolit
 from app.ai_concept_renderer import render_ai_concept_svg
 from app.ai_layout import _safe_layout, validate_concept, validate_renderability
 from app.approved_presets import approved_zubrtrail_500
-from app.editable_export import rasterize_svg
+from app.editable_export import NS, rasterize_svg
 
 
 def synthetic_materials():
@@ -42,8 +44,8 @@ def synthetic_materials():
     logo=Image.new("RGBA",(330,155),(255,255,255,0))
     ink=ImageDraw.Draw(logo)
     ink.rectangle((8,15,315,137),outline=(195,19,32,255),width=5)
-    ink.text((50,58),"ZUBR TRAIL",fill=(195,19,32,255),
-             stroke_width=1,stroke_fill=(195,19,32,255))
+    ink.text((165,76),monolit.NAME,font=monolit.face(monolit.DISPLAY,40),
+             anchor="mm",fill=(195,19,32,255))
 
     scene=Image.new("RGB",(1440,1080),(177,202,226))
     paint=ImageDraw.Draw(scene)
@@ -79,7 +81,12 @@ def main():
         png,_=rasterize_svg(svg)
         (output / f"synthetic_hybrid_{fmt}.svg").write_bytes(svg)
         (output / f"synthetic_hybrid_{fmt}.png").write_bytes(png)
-        assert b"ZubrTrail 500" in svg and b"original-product-photo" in svg
+        # The wordmark spans multiple styled runs inside one editable label.
+        root=ET.fromstring(svg)
+        assert any("ZUBRtrail 500" in monolit.field_text(node)
+                   for node in root.iter(f"{{{NS}}}text")), fmt
+        assert any(node.get("id","").startswith("original-product-photo")
+                   for node in root.iter(f"{{{NS}}}image")), fmt
     (output / "README.txt").write_text(
         "ВНИМАНИЕ: это структурный тест нового арт-директора, НЕ платный "
         "ответ OpenAI Images. Техника, логотип, чертёж и фон являются "

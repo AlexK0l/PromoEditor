@@ -140,10 +140,10 @@ def test_hybrid_exact_svg_from_ai_geometry_and_original_asset_bytes(
     for fmt in ("4x3", "9x16"):
         svg = (folder / f"corel_{fmt}.svg").read_bytes()
         root = ET.fromstring(svg)
-        all_text = " ".join(" ".join(el.itertext())
+        all_text = " ".join(" ".join("".join(line.itertext()) for line in el)
                             for el in root.iter()
                             if el.tag.endswith("text"))
-        assert "ZubrTrail 500" in all_text
+        assert "ZUBRtrail 500" in all_text
         assert "44 т" in all_text
         assert "6 527 000" in all_text
         assert "+7 (951) 704-30-42" in all_text

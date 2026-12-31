@@ -39,8 +39,8 @@ def brief():
 
 
 def words(root):
-    # Each SVG tspan is a visually separate line; preserve its word boundary.
-    return " ".join(" ".join(t for t in n.itertext() if t) for n in root.findall(".//s:text", SVG))
+    # Direct tspans are lines. Nested spans change style within a single word.
+    return " ".join("".join(line.itertext()) for n in root.findall(".//s:text", SVG) for line in n)
 
 
 @pytest.mark.parametrize("format_key,dimensions", [
@@ -246,7 +246,7 @@ def test_pro_v3_landscape_anchors_match_reference_structure():
     assert sum(overlap_scores)/len(overlap_scores)>=.97
     spec_first=_shape(root,"pro-spec-card-0","polygon")
     assert float(spec_first.attrib["points"].split()[0].split(",")[0])>=930
-    assert "ZubrTrail 500" in words(root)
+    assert "ZUBRtrail 500" in words(root)
     assert "44 т" in words(root)
     assert "8,3 т" in words(root)
 

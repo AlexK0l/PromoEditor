@@ -26,7 +26,53 @@ def main():
         page=browser.new_page(accept_downloads=True,viewport={"width":1360,"height":900})
         errors=[]
         page.on("pageerror",lambda error: errors.append(str(error)))
-        page.goto(BASE,wait_until="domcontentloaded")
+        # Wait for the app's load-time stylesheet guard before inspecting it.
+        page.goto(BASE,wait_until="load")
+        # The original screenshot had Times New Roman body text and huge
+        # SVG icons even though the VPS returned HTTP 200 for all CSS files.
+        # Validate ACTUAL computed layout, not just an asset response status.
+        assert page.locator("#stylesheet-error").is_hidden()
+        # The page does not make blocking external CSS requests at all.
+        assert page.locator('link[rel="stylesheet"]').count()==0
+        assert page.locator(".composer-grid").evaluate(
+            "(el)=>getComputedStyle(el).display") == "grid"
+        assert page.locator(".brand-symbol svg").evaluate(
+            "(el)=>Math.round(el.getBoundingClientRect().width)") == 25
+        assert page.locator(".dropzone .drop-icon svg").evaluate(
+            "(el)=>Math.round(el.getBoundingClientRect().width)") == 25
+        assert page.locator("body").evaluate(
+            "(el)=>getComputedStyle(el).fontFamily").startswith("Merriweather")
+        assert "Roboto Slab" in page.locator("h1").first.evaluate(
+            "(el)=>getComputedStyle(el).fontFamily")
+        assert page.evaluate("""async () => {
+            const faces = await Promise.all([
+                document.fonts.load('400 15px Merriweather'),
+                document.fonts.load('900 24px "Roboto Slab"')
+            ]);
+            return faces.every(group => group.length && group.every(f => f.status === 'loaded'));
+        }""")
+
+        # Reproduce the real failure: browser cannot use ANY linked CSS,
+        # despite an otherwise healthy FastAPI server. The HTML response
+        # carries the canonical CSS inline and remains completely styled.
+        no_css=browser.new_page(viewport={"width":1360,"height":900})
+        no_css.route("**/static/*.css*",lambda route:route.abort())
+        no_css.goto(BASE,wait_until="load")
+        assert no_css.locator("#promoeditor-embedded-styles").count()==1
+        assert no_css.locator("#stylesheet-error").is_hidden()
+        assert no_css.locator(".composer-grid").evaluate(
+            "(el)=>getComputedStyle(el).display")=="grid"
+        assert no_css.locator(".brand-symbol svg").evaluate(
+            "(el)=>Math.round(el.getBoundingClientRect().width)")==25
+        assert no_css.locator(".dropzone .drop-icon svg").evaluate(
+            "(el)=>Math.round(el.getBoundingClientRect().width)")==25
+        # If embedded CSS ALSO disappears, show a warning and cap icons.
+        no_css.evaluate(
+            "document.getElementById('promoeditor-embedded-styles').remove()")
+        assert no_css.locator("#stylesheet-error").is_visible()
+        assert no_css.locator(".dropzone .drop-icon svg").evaluate(
+            "(el)=>el.getBoundingClientRect().width <= 30")
+        no_css.close()
         # Dark mode is a real choice, persists after reload and never touches PNG.
         toggle=page.locator("[data-theme-toggle]")
         assert toggle.count()==1
@@ -112,6 +158,19 @@ def main():
         page.locator("#edit-open-portrait").click()
         page.wait_for_function("document.querySelector('#edit-canvas').width===1080")
         assert page.locator("#edit-canvas").evaluate("(canvas) => [canvas.width,canvas.height]")==[1080,1920]
+        # Protected posters may receive local layers but not destructive AI edits.
+        protected_path="/files/"+"a"*32+"/ai_poster_4x3.png"
+        with urlopen(BASE+generated["images"]["4x3"],timeout=10) as response:
+            wide=response.read()
+        page.route("**"+protected_path,lambda route:route.fulfill(
+            status=200,content_type="image/png",body=wide))
+        page.evaluate("""result => window.dispatchEvent(
+              new CustomEvent('promoeditor:generated',{detail:result}))""",
+            {"generation_mode":"protected","images":{"4x3":protected_path,"9x16":protected_path}})
+        page.locator("#edit-open-landscape").click()
+        page.wait_for_function("document.querySelector('#edit-canvas').width===1440")
+        assert page.locator("#edit-run-ai").is_disabled()
+        assert page.locator("#edit-add-text").is_enabled()
         assert not errors,errors
         browser.close()
     print("Browser editor smoke: upload, add text, cover, PNG, project roundtrip, generated portrait — PASS")

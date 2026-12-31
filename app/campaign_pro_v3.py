@@ -7,6 +7,7 @@ element is an SVG shape that CorelDRAW can edit. Standard style stays intact.
 from __future__ import annotations
 
 import math
+from . import monolit
 
 from .campaign_layout import _check, _format_price, _lines, _photo, _rule, _spec_symbol
 from .campaign_pro import _tint, _benefit_icon
@@ -25,13 +26,16 @@ def _type(scene, layer, value, x, y, w, h, size=26, minimum=11,
           italic=False, align=None):
     """Measured typesetting: complete words are preferred to truncated specs."""
     value = str(value or "").strip()
+    branded = monolit.enabled(scene)
+    if branded:
+        value = monolit.spelling(value)
     if not value:
         return None
     width = max(12, int(w))
     height = max(12, h)
     fs = int(minimum)
     for test in range(int(size), int(minimum)-1, -1):
-        blocks = _wrap(value, width, test, bold)
+        blocks = _wrap(value, width, test, bold, branded)
         if (len(blocks) <= lines
                 and not any("…" in segment for segment in blocks)
                 and len(blocks)*test*1.24 <= height):
@@ -40,7 +44,7 @@ def _type(scene, layer, value, x, y, w, h, size=26, minimum=11,
     node = scene.text(layer, value, x, y, width, height,
                       fs, fs, fill, bold, ident, lines)
     if node is not None:
-        if italic:
+        if italic and not branded:
             node.set("font-style", "italic")
         if align:
             node.set("text-anchor", align)
@@ -714,7 +718,7 @@ def create_pro_campaign_svg(brief, key, hero=None, detail=None,
     if key not in ("4x3","9x16"):
         raise ValueError("Неизвестное соотношение сторон.")
     portrait=key=="9x16"
-    scene=Scene(key,brief.get("accent"),"industrial")
+    scene=Scene(key,brief.get("accent"),"industrial",brief=brief)
     accent=scene.accent
     _tint(scene,accent)
     scene.rect("decor",0,0,scene.w,scene.h,PAPER,ident="pro3-paper")

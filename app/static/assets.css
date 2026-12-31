@@ -75,3 +75,37 @@
     transition:none!important
   }
 }
+.decal-panel{margin:16px 0;padding:14px;border:1px solid #8794a955;border-radius:12px}
+.decal-choice,.decal-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.decal-choice span,.decal-choice strong{flex:1;min-width:120px}
+.decal-choice input[type=checkbox]{width:19px;height:19px;flex:none;margin:0}
+.decal-choice input[type=color]{max-width:54px;padding:3px}
+.decal-panel canvas,.decal-panel img{display:block;width:100%;height:auto;background:#e8eef5;border-radius:8px;margin:12px 0}
+.decal-panel canvas{cursor:crosshair;touch-action:manipulation}
+.decal-toolbar{margin-top:12px}
+.decal-toolbar button{min-height:36px}
+.decal-panel [hidden]{display:none!important}
+.side-a-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0}
+.side-a-field{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600;min-width:0}
+.side-a-field select,.side-a-field input{width:100%;min-width:0;accent-color:var(--blue)}
+.side-a-field select,.side-a-field #side-number{
+  min-height:40px;padding:8px 10px;border-radius:8px;background:var(--surface);
+  color:var(--ink);border:1px solid var(--line-dark);font:inherit;font-weight:400}
+.side-a-field small,.side-a-field output{font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}
+.side-a-field small:not(.review-warning){color:var(--muted-dark)}
+.side-a-options~.decal-toolbar #decal-preview{
+  background:var(--blue-light);color:var(--blue);border-radius:8px;padding:9px 14px;margin-left:auto}
+.side-a-options~.decal-toolbar button:disabled{opacity:.55;cursor:default}
+.side-a-adjust{margin:12px 0}
+.side-a-adjust summary{cursor:pointer;font-weight:600;margin-bottom:12px}
+.side-a-adjust input[type=range]{padding:0;min-height:26px}
+.decal-panel .side-a-canvas{touch-action:none}
+#side-a-option{margin-top:10px;border:1px solid var(--line);border-radius:12px;
+  padding:12px 16px;align-items:flex-start;font-weight:600;background:var(--surface)}
+#side-a-option:has(input:checked){border-color:var(--blue)}
+#side-a-option small{font-weight:400;line-height:1.45}
+@media(max-width:640px){
+  .side-a-options{grid-template-columns:1fr;gap:8px}
+  .side-a-adjust .side-a-field{display:grid;grid-template-columns:100px minmax(0,1fr) 54px;align-items:center}
+  .side-a-options~.decal-toolbar #decal-preview{width:100%;min-height:44px}
+}

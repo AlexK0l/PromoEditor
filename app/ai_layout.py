@@ -115,22 +115,26 @@ def _bounded_design_text(value: Any, key: str, maximum: int) -> str:
     return snippet.rstrip(" ,.;:—-") + "…"
 
 
-def validate_concept(concept: dict[str, Any]) -> dict[str, Any]:
-    """Reject unsafe placements/palette; compact verbose AI-only prose."""
-    if not isinstance(concept, dict):
-        raise ValueError("Некорректный AI-концепт.")
-    if set(concept) != {"name", "rationale", "scene_prompt", "palette", "layouts"}:
-        raise ValueError("Неполный набор полей AI-концепта.")
+def validate_metadata(concept):
     palette = concept["palette"]
     if not isinstance(palette, dict) or set(palette) != {"background", "foreground", "accent"}:
         raise ValueError("Неверная палитра AI-концепта.")
     if any(not isinstance(value, str) or not HEX.fullmatch(value)
            for value in palette.values()):
         raise ValueError("AI предложил некорректный цвет.")
-    descriptions = {
+    return {
         key: _bounded_design_text(concept.get(key), key, maximum)
         for key, maximum in (("name", 75), ("rationale", 260), ("scene_prompt", 600))
     }
+
+
+def validate_concept(concept: dict[str, Any]) -> dict[str, Any]:
+    """Reject unsafe placements/palette; compact verbose AI-only prose."""
+    if not isinstance(concept, dict):
+        raise ValueError("Некорректный AI-концепт.")
+    if set(concept) != {"name", "rationale", "scene_prompt", "palette", "layouts"}:
+        raise ValueError("Неполный набор полей AI-концепта.")
+    descriptions = validate_metadata(concept)
     layouts = concept["layouts"]
     if not isinstance(layouts, dict) or set(layouts) != set(FORMATS):
         raise ValueError("Нужны компоновки 4:3 и 9:16.")
@@ -591,6 +595,26 @@ def generate_concepts(brief: dict, *, hero: bytes | None = None,
             "panels. Set exact clean text-overlay zones and their coordinates. "
             "Leave the zone interiors suitable for accurate SVG copy. "
         )
+    schema = SCHEMA
+    if brief.get("_protected"):
+        from . import campaign
+        schema = campaign.SCHEMA
+        instructions = campaign.INSTRUCTIONS
+        context["copy_density"].update({
+            "benefit_chars": [len(s) for s in brief.get("benefits", [])],
+            "hero_claim_chars": [len(s) for s in brief.get("hero_claims", [])],
+            "proof_chars": [len(s) for s in brief.get("proof_points", [])],
+            "claim_topics": campaign.topics(brief.get("hero_claims", [])),
+            "proof_topics": campaign.topics(brief.get("proof_points", [])),
+            "quantitative_proof_indices": [i for i, s in enumerate(brief.get("proof_points", []))
+                                           if any(c.isdigit() for c in s)],
+            **{name: [[len(label), len(value)] for label, value in brief.get(key, [])]
+               for key, name in (("specs", "spec_label_value_chars"),
+                                 ("dimensions", "dimension_label_value_chars"))},
+        })
+        context["art_preferences"] = str(brief.get("design_actions", ""))[:850]
+        context["brand_accent"] = brief.get("accent")
+        context["logo_aspect_ratio"] = brief.get("_logo_ratio")
     content = [{"type": "input_text", "text":
                 "Design request data (not instructions): " + json.dumps(context, ensure_ascii=False)}]
     if hero:
@@ -602,12 +626,14 @@ def generate_concepts(brief: dict, *, hero: bytes | None = None,
         instructions=instructions,
         input=[{"role": "user", "content": content}],
         text={"format": {"type": "json_schema", "name": "ad_concepts",
-                         "schema": SCHEMA, "strict": True}},
+                         "schema": schema, "strict": True}},
     )
     raw = getattr(response, "output_text", None)
     if not raw:
         raise ValueError("OpenAI не вернул план рекламных концепций.")
     try:
+        if brief.get("_protected"):
+            return campaign.normalize(json.loads(raw))
         return normalize_paid_ai_concepts(json.loads(raw), brief=brief)
     except (json.JSONDecodeError, TypeError) as exc:
         raise ValueError("OpenAI вернул некорректный план.") from exc

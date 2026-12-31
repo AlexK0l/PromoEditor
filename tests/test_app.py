@@ -24,7 +24,7 @@ def test_config_and_demo():
     assert c['formats'][0]['size']==[1440,1080]
     assert c['formats'][1]['size']==[1080,1920]
     d=client.get('/api/demo').json()
-    assert d['brief']['model']=='ZubrTrail 500'
+    assert d['brief']['model']=='ZUBRtrail 500'
     assert client.get(d['reference_4x3']).status_code == 200
     assert client.get(d['reference_9x16']).status_code == 200
 
@@ -168,7 +168,8 @@ def test_editor_without_layout_previews_keeps_downloads():
     assert 'id="preview-9x16"' not in html
     assert 'design-switcher' not in html
     assert 'src="/static/app.js?v=' in html
-    assert 'href="/static/app.css?v=' in html
+    assert '<style id="promoeditor-embedded-styles">' in html
+    assert '.composer-grid{display:grid;' in html
     js=client.get('/static/app.js').text
     assert "$('download-panel').hidden=false;" in js
     assert "$('download-panel').hidden=true;" in js

@@ -552,7 +552,7 @@ def render_ai_concept_svg(brief, key, concept, *,
     if key not in ("4x3", "9x16"):
         raise ValueError("Неизвестный формат.")
     validate_renderability(concept, brief, key, has_drawing=drawing is not None)
-    scene=Scene(key,brief.get("accent"),"industrial")
+    scene=Scene(key,brief.get("accent"),"industrial",brief=brief)
     palette=concept["palette"]
     colors={
         "background":palette["background"],

@@ -12,6 +12,7 @@ import re
 import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageFont
+from . import monolit
 
 NS="http://www.w3.org/2000/svg"
 XLINK="http://www.w3.org/1999/xlink"
@@ -117,8 +118,8 @@ def _font(size,bold=False):
     return ImageFont.load_default()
 
 
-def _wrap(text,width,size,bold):
-    f=_font(size,bold)
+def _wrap(text,width,size,bold,branded=False):
+    f=monolit.Measure(size,bold) if branded else _font(size,bold)
     result=[]
     for paragraph in str(text).replace("\r","").split("\n"):
         words=paragraph.split()
@@ -139,7 +140,7 @@ def _wrap(text,width,size,bold):
 
 
 class Scene:
-    def __init__(self,key,accent,style):
+    def __init__(self,key,accent,style,*,brief=None):
         if key not in SIZES:raise ValueError("Неизвестное соотношение сторон.")
         self.w,self.h=SIZES[key]
         self.accent=_safe_color(accent)
@@ -148,6 +149,8 @@ class Scene:
             "version":"1.1","width":f"{self.w}px","height":f"{self.h}px",
             "viewBox":f"0 0 {self.w} {self.h}"})
         defs=ET.SubElement(self.root,f"{{{NS}}}defs")
+        if brief:
+            monolit.select(self,brief)
         grad=ET.SubElement(defs,f"{{{NS}}}linearGradient",{
             "id":"promo-gradient","x1":"0","x2":"0","y1":"0","y2":"1"})
         top,end=("#edf1f6","#dce5ee") if style=="graphite" else ("#fafbfd","#e2e9f1")
@@ -189,21 +192,35 @@ class Scene:
              ident="text",max_lines=2):
         if not content:return None
         content="".join(c for c in str(content) if ord(c)>=32 or c in "\n\t")
+        branded=monolit.enabled(self)
+        if branded:
+            content=monolit.spelling(content)
         w=max(10,int(w))
         size=int(size)
         for fs in range(size,int(minimum)-1,-1):
-            lines=_wrap(content,w,fs,bold)
-            if len(lines)<=max_lines and len(lines)*fs*1.25<=h:break
+            lines=_wrap(content,w,fs,bold,branded)
+            if (len(lines)<=max_lines and len(lines)*fs*1.25<=h
+                    and not (branded and any("…" in line for line in lines) and "…" not in content)):
+                break
         if len(lines)>max_lines:
             lines=lines[:max_lines]
-            f=_font(fs,bold)
+            f=monolit.Measure(fs,bold) if branded else _font(fs,bold)
             final=lines[-1]
             while final and f.getlength(final+"…")>w:final=final[:-1]
             lines[-1]=final.rstrip()+"…"
         el=self.el(g,"text",ident,{
             "x":x,"y":y+fs,"fill":color,"font-family":"DejaVu Sans, Arial, sans-serif",
             "font-size":fs,"font-weight":"700" if bold else "400","xml:space":"preserve"})
+        if branded:
+            family=monolit.DISPLAY if bold else monolit.BODY
+            el.set("font-family",family)
+            el.set("font-weight",monolit.FACES[family][1])
         for idx,line in enumerate(lines):
+            if branded:
+                span=ET.SubElement(el,f"{{{NS}}}tspan",{
+                    "x":str(round(x,2)),"y":str(round(y+fs+idx*fs*1.25,2))})
+                monolit.set_line(span,line,family,fs,color)
+                continue
             span=ET.SubElement(el,f"{{{NS}}}tspan",{
                 "x":str(round(x,2)),"dy":"0" if idx==0 else str(round(fs*1.25,2))})
             span.text=line
@@ -229,6 +246,8 @@ class Scene:
         self.bar(g,x,y,w,title,accent)
 
     def export(self):
+        if monolit.enabled(self) and self.root.find(f".//{{{NS}}}style[@id='monolit-fonts']") is None:
+            monolit.embed(self)
         return ET.tostring(self.root,encoding="utf-8",xml_declaration=True)
 
 
@@ -392,7 +411,16 @@ def create_editable_svg(brief,key,hero=None,detail=None,logo=None,drawing=None,
 def rasterize_svg(svg:bytes)->tuple[bytes,bytes]:
     """Identical design for PNG/JPEG and CorelDRAW SVG."""
     import cairosvg
-    png=cairosvg.svg2png(bytestring=svg)
+    background,labels=monolit.separate_text(svg)
+    png=cairosvg.svg2png(bytestring=background if background is not None else svg)
+    if labels:
+        with Image.open(io.BytesIO(png)) as source:
+            poster=source.convert("RGB")
+        monolit.paint_text(poster,labels)
+        rendered=io.BytesIO()
+        poster.save(rendered,format="PNG")
+        poster.close()
+        png=rendered.getvalue()
     with Image.open(io.BytesIO(png)) as image:
         buf=io.BytesIO()
         image.convert("RGB").save(buf,format="JPEG",quality=91,subsampling=0)

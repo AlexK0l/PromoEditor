@@ -93,9 +93,9 @@ def test_full_artwork_exact_text_and_sources_not_drawn_by_algorithm(monkeypatch)
         assert not any("hybrid-header-slash" in x for x in ids)
         assert not any("hybrid-benefits-rail" in x for x in ids)
         assert not any("hybrid-economy-red-rail" in x for x in ids)
-        text=" ".join(" ".join(e.itertext()) for e in root.iter()
+        text=" ".join(" ".join("".join(line.itertext()) for line in e) for e in root.iter()
                       if e.tag.endswith("text"))
-        assert "ZubrTrail 500" in text
+        assert "ZUBRtrail 500" in text
         assert "6 527 000" in text
         assert "+7 (951) 704-30-42" in text
         assert "229 998" not in text

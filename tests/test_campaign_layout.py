@@ -49,7 +49,7 @@ def test_campaign_large_source_photo_and_poster_raster(format,width,height):
     assert float(hero[0].attrib['height'])>=320
     assert 'campaign-header' in svg.decode('utf-8')
     assert 'campaign-cta' in svg.decode('utf-8')
-    assert 'ZUBRTRAIL 118' in _texts(root)
+    assert 'ZUBRtrail 118' in _texts(root)
     assert len(root.findall('.//s:g',NS))>=12
     assert len(root.findall('.//s:text',NS))>15
     png,jpg=rasterize_svg(svg)

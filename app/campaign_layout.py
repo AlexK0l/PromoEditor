@@ -418,7 +418,7 @@ def create_campaign_svg(brief,key,hero=None,detail=None,logo=None,drawing=None,
                         backdrop=None,ai_product=False):
     """Campaign-ready, source-grounded, highly editable SVG for both formats."""
     from .editable_export import Scene, _safe_color
-    scene=Scene(key,brief.get('accent'),brief.get('style'))
+    scene=Scene(key,brief.get('accent'),brief.get('style'),brief=brief)
     w,h=scene.w,scene.h
     portrait=(key=='9x16')
     accent=_safe_color(brief.get('accent'))
